@@ -1,6 +1,6 @@
 // For the type checker alone: what the levels of the fixture are given, as
 // the file that was written for them says it.
-import type { Levels } from "./routes.gen.ts";
+import type { ClientServices, Levels, Services } from "./routes.gen.ts";
 
 const text = (...values: string[]) => void values;
 
@@ -63,4 +63,22 @@ export function checks(
 	text(rest.ctx.session);
 	// @ts-expect-error No before-load is outside this page.
 	text(rest.serverLoad.locals.user);
+
+	// A load of the server has the request's services: the plugin's, and
+	// the app's own.
+	text(rest.serverLoad.services.stamp, rest.serverLoad.services.tenant.name);
+	// @ts-expect-error A service of the browser alone.
+	text(rest.serverLoad.services.inBrowser);
+	// A before-load has them too.
+	text(admin.serverBeforeLoad.services.stamp);
+}
+
+// What runs on both sides has the services that both sides have.
+export function both(services: Services, browsers: ClientServices) {
+	text(services.stamp, services.tenant.name, browsers.stamp);
+	browsers.seen.push("");
+	// @ts-expect-error The server's alone.
+	text(services.onServer);
+	// @ts-expect-error The browser's alone.
+	text(services.seen);
 }

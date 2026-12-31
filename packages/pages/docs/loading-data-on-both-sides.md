@@ -48,6 +48,7 @@ export default function LinkPage(props: Level["props"]) {
 - **`url`**: the page's URL, as a `URL`.
 - **`signal`**: In the browser, it's aborted when the page isn't going to be shown after all. On the server, it's the request's signal (`ctx.request.abortSignal`), which is `undefined` on a platform that doesn't report that the client disconnected.
 - **`fetch`**: a `fetch` that reaches the app's own API on both sides. See [Calling the app's own API](#calling-the-apps-own-api).
+- **`services`**: the app's services of the side that the function runs on: the request's on the server, and the browser's in the browser. See [Services](services.md).
 - **`ctx`**: the request's context on the server, and `undefined` in the browser. It's the `ctx` that a `serverLoad` gets, with the request (`c.ctx?.request`) and everything that the hooks of the level and of the layouts outside it added.
 - **`locals`**: what the `beforeLoad`s of the layouts around the level returned. See [A before-load function on both sides](#a-before-load-function-on-both-sides).
 
@@ -90,32 +91,44 @@ export async function load({ fetch, params }: Level["load"]) {
 
 ### A typed client for the app's API
 
-Bartok's [typed client](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/guide/the-typed-client.md) accepts this `fetch`. Create the client in the root layout's `beforeLoad`, and every `load` under the layout receives it in `locals`:
+Bartok's [typed client](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/guide/the-typed-client.md) is created once for a request on the server, and once in the browser. Make it a [service](services.md), and every load function, before-load function, and component has the client of the side that it runs on:
 
-```tsx
-// src/routes/layout.tsx
+```ts
+// src/services.server.ts
 import { createClient } from "bartokjs/client";
-import type { api } from "../api.ts";
-import type { Levels } from "../routes.gen.ts";
+import { selfFetch } from "bartokjs/fetch";
+import type { BaseContext } from "bartokjs";
+import type { api } from "./api.ts";
 
-export function beforeLoad({ fetch }: Levels["layout"]["beforeLoad"]) {
-  return { api: createClient<typeof api>({ fetch }) };
+export default function services(ctx: BaseContext) {
+  return { api: createClient<typeof api>({ fetch: selfFetch(ctx) }) };
 }
+
+// src/services.client.ts
+export default function services() {
+  return { api: createClient<typeof api>() };
+}
+
+// vite.config.ts
+pages({
+  serverServices: "src/services.server.ts",
+  clientServices: "src/services.client.ts",
+});
 ```
 
 ```tsx
 // src/routes/links/[slug].page.tsx
-export async function load({ locals, params }: Level["load"]) {
-  const result = await locals.api.get("/api/links/{slug}", { params });
+export async function load({ services, params }: Level["load"]) {
+  const result = await services.api.get("/api/links/{slug}", { params });
   if (result.status !== 200) return refused(result.status);
 
   return { link: result.body };
 }
 ```
 
-- **The client is created once for each time that a page is loaded**, on the side that loads it. Nothing serializes `locals`, so they can contain a client.
+- **On the server, `selfFetch(ctx)` returns a `fetch` that reaches the app's own routes** without the network, with the visitor's cookies. The `fetch` in a load function's argument uses it too. The browser's client uses the browser's `fetch`.
 - **Type the client with the API's routes, and not with the whole app.** Here, `api` is the app or the plugin that has the API's routes (`bartok().get("/api/links/{slug}", …)`), which the entry adds with `.use(api)` beside the pages. The whole app's type includes the pages, whose types include what each `load` returns, so a client of that type in a `load` is a circular type.
-- **A `serverLoad` and a `clientLoad` don't receive a `beforeLoad`'s `locals`.** In an app that also has those, create the client where it's used, with a function that every load function can call: `export const apiOf = (c: { fetch: PageFetch }) => createClient<typeof api>({ fetch: c.fetch })`, with the type `PageFetch` from `@bartokjs/pages`. Creating a client costs little.
+- **The typed client also accepts the `fetch` in the argument**: `createClient<typeof api>({ fetch })`. Its requests in the browser then have the load function's `signal`, and such a client is created each time that a page is loaded. A layout's `beforeLoad` can return it for the `load`s under the layout; see [A before-load function on both sides](#a-before-load-function-on-both-sides).
 
 ## What the browser receives
 
@@ -163,7 +176,7 @@ export function load(c: Level["load"]) {
 - **Its return value is in `locals`**, for the `beforeLoad`s of the layouts further in, and for every `load` from its own layout inward. Nothing serializes the value, so it can be anything: The `load`s that receive it run on the same side.
 - **A `serverLoad` and a `clientLoad` don't receive it.** For a navigation, the server didn't run the function, and for a document, the browser didn't. A `serverLoad`'s `locals` have what the `serverBeforeLoad`s returned, and a `clientLoad`'s `locals` have what the `clientBeforeLoad`s returned.
 - **It can return `redirect()`, `refused()`, `NO_MATCH`, and `rewrite()`.** `refused()`, or an error that it throws, is a failure of the layout's level: The levels from it inward load nothing, and the outer layouts are shown with their data. In the browser, it returns before the request for the page's data is sent, so the server receives no request for a page that isn't shown. See [Declining a page and rewriting in the browser](loading-data-in-the-browser.md#declining-a-page-and-rewriting-in-the-browser) for what the browser does after a `NO_MATCH` or a rewrite. A `beforeLoad` that returns a response fails on the server with an error that says so, as a `load` does.
-- **Its argument** (`Levels["…"]["beforeLoad"]`) has what a `load`'s argument has: `params`, `url`, `signal`, `fetch`, `ctx`, and `locals`, with what the outer layouts' `beforeLoad`s returned. A server query's `run()` accepts it, as above.
+- **Its argument** (`Levels["…"]["beforeLoad"]`) has what a `load`'s argument has: `params`, `url`, `signal`, `fetch`, `services`, `ctx`, and `locals`, with what the outer layouts' `beforeLoad`s returned. A server query's `run()` accepts it, as above.
 - **`beforeLoad` must be the only before-load function of its layout.** A layout that exports `beforeLoad` and a `serverBeforeLoad` or a `clientBeforeLoad` fails the build. The other layouts of the same page can have any of the three, and the layout itself can have hooks and any load function.
 - **The request for the server's data waits for it**, as it waits for a `clientBeforeLoad`.
 - **It doesn't guard anything on the server.** The server doesn't run it for a request for a page's data, a server form, a mutation, or a query, and a visitor can send those requests without the browser's code. A `beforeLoad` decides what's shown. A decision that must hold belongs in `serverHooks` or in a `serverBeforeLoad`, as described below.

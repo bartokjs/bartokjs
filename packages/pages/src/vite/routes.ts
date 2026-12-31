@@ -184,6 +184,30 @@ export interface PagesApi {
 	 * the browser entry gives them to `start()`.
 	 */
 	clientHooks?: PluginModule;
+	/**
+	 * Services for the server: a module that exports a
+	 * `ServerServicesFactory`, a function that receives the request's
+	 * context and returns an object with the plugin's services by their
+	 * names. It is called once for a request, when the request's services
+	 * are first read. Every load function and before-load function of the
+	 * server has the services in its argument (`services`), a component
+	 * has them from the renderer's `useServices()`, and the plugin's
+	 * `serverRender` has them in its second argument.
+	 */
+	serverServices?: PluginModule;
+	/**
+	 * Services for the browser: a module that exports a
+	 * `ClientServicesFactory`, a function that returns an object with the
+	 * plugin's services by their names. It is called once, when the app
+	 * starts in the browser. Every load function and before-load function
+	 * of the browser has the services in its argument, a component has
+	 * them from `useServices()`, and the plugin's `beforeStart` hook
+	 * receives them.
+	 *
+	 * A service that both sides have under one name is in the argument of
+	 * a `load` and of a `beforeLoad` too, which run on both sides.
+	 */
+	clientServices?: PluginModule;
 }
 
 /**
@@ -209,6 +233,8 @@ export interface PluginModules {
 	serverRoutes: readonly ResolvedPluginModule[];
 	serverRender: readonly ResolvedPluginModule[];
 	clientHooks: readonly ResolvedPluginModule[];
+	serverServices: readonly ResolvedPluginModule[];
+	clientServices: readonly ResolvedPluginModule[];
 }
 
 /** A plugin's module, with the name of its export. */
@@ -224,13 +250,19 @@ const NO_MODULES: PluginModules = {
 	serverRoutes: [],
 	serverRender: [],
 	clientHooks: [],
+	serverServices: [],
+	clientServices: [],
 };
 const MODULE_KINDS = [
 	"serverHooks",
 	"serverRoutes",
 	"serverRender",
 	"clientHooks",
+	"serverServices",
+	"clientServices",
 ] as const;
+// Those of them that the browser has, which a single-page app can have.
+const CLIENT_KINDS: readonly string[] = ["clientHooks", "clientServices"];
 
 // The lines that import the plugins' modules of one kind into a generated
 // file, and the names that the file has them by. One with options is a
@@ -258,6 +290,31 @@ function importModules(
 	});
 
 	return { lines: [...lines, ...made], names };
+}
+
+// The lines that import the types of the plugins' modules of one kind, for a
+// generated file that names the types and does not run the modules, and
+// the type of what each one's factory returns.
+function importTypes(
+	modules: readonly ResolvedPluginModule[],
+	prefix: string,
+	specifier: (module: string) => string,
+): { lines: string[]; types: string[] } {
+	const lines: string[] = [];
+	const types = modules.map((given, index) => {
+		const name = prefix + index;
+		lines.push(
+			given.export === "default"
+				? `import type ${name} from ${JSON.stringify(specifier(given.module))};`
+				: `import type { ${given.export} as ${name} } from ${JSON.stringify(specifier(given.module))};`,
+		);
+		// One with options is a function that returns the factory.
+		return given.options === undefined
+			? `ReturnType<typeof ${name}>`
+			: `ReturnType<ReturnType<typeof ${name}>>`;
+	});
+
+	return { lines, types };
 }
 
 export interface RoutesOptions {
@@ -346,6 +403,36 @@ export interface RoutesOptions {
 	 * the server.
 	 */
 	clientLanguage?: string | { module: string; export?: string };
+	/**
+	 * The app's services for the server: the path of the module that
+	 * exports their factory, from Vite's root, with its default export or
+	 * the named export. The factory is a function that receives the
+	 * request's context and returns an object with the services by their
+	 * names. It is called once for a request, when the request's services
+	 * are first read.
+	 *
+	 * Every load function and before-load function of the server has the
+	 * services in its argument (`services`), and a component has them from
+	 * the renderer's `useServices()`. A service that `clientServices` has
+	 * under the same name is in the argument of a `load` and of a
+	 * `beforeLoad` too.
+	 *
+	 * The module must not import the generated routes. The plugins'
+	 * services come before the app's, so a service of the app replaces a
+	 * plugin's service of the same name.
+	 */
+	serverServices?: string | { module: string; export?: string };
+	/**
+	 * The app's services for the browser: the path of the module that
+	 * exports their factory, from Vite's root, with its default export or
+	 * the named export. The factory is a function that returns an object
+	 * with the services by their names. It is called once, when the app
+	 * starts in the browser.
+	 *
+	 * The browser imports the module, so the module must not import code of
+	 * the server.
+	 */
+	clientServices?: string | { module: string; export?: string };
 	/**
 	 * The build ID, which tells the browser that the server's build is not
 	 * the one that its document came from. The browser then navigates with a
@@ -446,6 +533,10 @@ interface Resolved {
 	addresses?: { module: string; export: string } | undefined;
 	localized?: { module: string; export: string } | undefined;
 	clientLanguage?: { module: string; export: string } | undefined;
+	serverServices?: { module: string; export: string } | undefined;
+	clientServices?: { module: string; export: string } | undefined;
+	/** Whether the app has no server: a load of both sides is the browser's. */
+	spa?: boolean | undefined;
 }
 
 const PAGE_EXPORTS = [
@@ -582,6 +673,11 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 			"`spa` does not support `localized`. Its options are for the server's routes, and a single-page app has no server",
 		);
 	}
+	if (spa && options.serverServices !== undefined) {
+		throw new Error(
+			"`spa` does not support `serverServices`. A single-page app has no server: name the services' factory in `clientServices`",
+		);
+	}
 	if (options.localized !== undefined && options.addresses === undefined) {
 		throw new Error(
 			"`localized` requires `addresses`. Its module has the options of `localizedRoutes()` for the pages' addresses",
@@ -641,6 +737,25 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 					: {
 							module: options.clientLanguage.module,
 							export: options.clientLanguage.export ?? "default",
+						},
+		spa,
+		serverServices:
+			options.serverServices === undefined
+				? undefined
+				: typeof options.serverServices === "string"
+					? { module: options.serverServices, export: "default" }
+					: {
+							module: options.serverServices.module,
+							export: options.serverServices.export ?? "default",
+						},
+		clientServices:
+			options.clientServices === undefined
+				? undefined
+				: typeof options.clientServices === "string"
+					? { module: options.clientServices, export: "default" }
+					: {
+							module: options.clientServices.module,
+							export: options.clientServices.export ?? "default",
 						},
 	};
 
@@ -780,12 +895,19 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 		}
 
 		const given: Record<(typeof MODULE_KINDS)[number], ResolvedPluginModule[]> =
-			{ serverHooks: [], serverRoutes: [], serverRender: [], clientHooks: [] };
+			{
+				serverHooks: [],
+				serverRoutes: [],
+				serverRender: [],
+				clientHooks: [],
+				serverServices: [],
+				clientServices: [],
+			};
 		for (const { name, api } of apis) {
 			for (const kind of MODULE_KINDS) {
 				const module = api[kind];
 				if (module === undefined) continue;
-				if (spa && kind !== "clientHooks") {
+				if (spa && !CLIENT_KINDS.includes(kind)) {
 					throw new Error(
 						`${name} has \`${kind}\`, which \`spa\` does not support: a single-page app has no server`,
 					);
@@ -805,6 +927,17 @@ export function routes(options: RoutesOptions = {}): Plugin[] {
 					module: rest.module,
 					export: rest.export ?? "default",
 					...(json !== undefined && { options: json }),
+				});
+			}
+		}
+		// The app's own services, after the plugins': a service of the app
+		// replaces a plugin's of the same name.
+		for (const kind of ["serverServices", "clientServices"] as const) {
+			const own = resolved[kind];
+			if (own) {
+				given[kind].push({
+					module: posix.join(resolved.root, own.module),
+					export: own.export,
 				});
 			}
 		}
@@ -1920,6 +2053,31 @@ export function generateRoutes(
 	const pluginHooks = importModules(modules.serverHooks, "hooks", ofPlugin);
 	const pluginRoutes = importModules(modules.serverRoutes, "routes", ofPlugin);
 	const pluginRender = importModules(modules.serverRender, "render", ofPlugin);
+	// The services, the plugins' and then the app's: the server's factories,
+	// and the types of the browser's, for the levels' types.
+	const serverServices = importModules(
+		modules.serverServices,
+		"services",
+		ofPlugin,
+	);
+	const clientServices = importTypes(
+		modules.clientServices,
+		"clientServices",
+		ofPlugin,
+	);
+	const serviced =
+		serverServices.names.length > 0 || clientServices.types.length > 0;
+	// What several factories return together: a later one's service is in
+	// the place of an earlier one's of the same name.
+	const merged = (types: string[]) =>
+		types.length === 0
+			? "{}"
+			: types.length === 1
+				? types[0]!
+				: `MergedServices<[${types.join(", ")}]>`;
+	// The fourth argument of a level's types, where the app has services.
+	const servicesOf = (kind: "ServerServices" | "ClientServices" | "Services") =>
+		serviced ? `, ${kind}` : "";
 	// With hooks of a plugin the outermost chain is no empty one, and every
 	// level has to be given it.
 	const hooked = pluginHooks.names.length > 0;
@@ -2120,7 +2278,7 @@ export function generateRoutes(
 	) =>
 		exports.has("serverLoad")
 			? [
-					`\t\tserverLoad: ServerLoadContext<PathParams<${JSON.stringify(pattern)}>, Levels[${key(module)}]["ctx"], ${serverLocalsOf(layout)}>;`,
+					`\t\tserverLoad: ServerLoadContext<PathParams<${JSON.stringify(pattern)}>, Levels[${key(module)}]["ctx"], ${serverLocalsOf(layout)}${servicesOf("ServerServices")}>;`,
 				]
 			: [];
 	// What a level's `clientLoad` is given: only for a level that has one.
@@ -2138,7 +2296,7 @@ export function generateRoutes(
 						exports.has("serverLoad")
 							? `DataOf<${exported(name, module, "serverLoad")}>`
 							: "{}"
-					}, ${localsOf(layout)}>;`,
+					}, ${localsOf(layout)}${servicesOf("ClientServices")}>;`,
 				]
 			: [];
 
@@ -2155,7 +2313,7 @@ export function generateRoutes(
 		if (!exports.has("load")) return [];
 		const locals = sharedOf(layout);
 		return [
-			`\t\tload: LoadContext<PathParams<${JSON.stringify(pattern)}>, Levels[${key(module)}]["ctx"]${locals === "{}" ? "" : `, ${locals}`}>;`,
+			`\t\tload: LoadContext<PathParams<${JSON.stringify(pattern)}>, Levels[${key(module)}]["ctx"]${locals === "{}" && !serviced ? "" : `, ${locals}`}${servicesOf("Services")}>;`,
 		];
 	};
 
@@ -2168,7 +2326,7 @@ export function generateRoutes(
 			`\t\tprops: ${propsOf(layout.parent, layout.name, layout.exports, layout.module)};`,
 			...(layout.exports.has("serverBeforeLoad")
 				? [
-						`\t\tserverBeforeLoad: ServerBeforeLoadContext<PathParams<${JSON.stringify(prefixOf(layout.patterns))}>, Levels[${key(layout.module)}]["ctx"], ${serverLocalsOf(layout.parent)}>;`,
+						`\t\tserverBeforeLoad: ServerBeforeLoadContext<PathParams<${JSON.stringify(prefixOf(layout.patterns))}>, Levels[${key(layout.module)}]["ctx"], ${serverLocalsOf(layout.parent)}${servicesOf("ServerServices")}>;`,
 					]
 				: []),
 			...serverOf(
@@ -2179,12 +2337,12 @@ export function generateRoutes(
 			),
 			...(layout.exports.has("clientBeforeLoad")
 				? [
-						`\t\tclientBeforeLoad: ClientBeforeLoadContext<PathParams<${JSON.stringify(prefixOf(layout.patterns))}>, ${localsOf(layout.parent)}>;`,
+						`\t\tclientBeforeLoad: ClientBeforeLoadContext<PathParams<${JSON.stringify(prefixOf(layout.patterns))}>, ${localsOf(layout.parent)}${servicesOf("ClientServices")}>;`,
 					]
 				: []),
 			...(layout.exports.has("beforeLoad")
 				? [
-						`\t\tbeforeLoad: BeforeLoadContext<PathParams<${JSON.stringify(prefixOf(layout.patterns))}>, Levels[${key(layout.module)}]["ctx"], ${sharedOf(layout.parent)}>;`,
+						`\t\tbeforeLoad: BeforeLoadContext<PathParams<${JSON.stringify(prefixOf(layout.patterns))}>, Levels[${key(layout.module)}]["ctx"], ${sharedOf(layout.parent)}${servicesOf("Services")}>;`,
 					]
 				: []),
 			...loadOf(
@@ -2301,6 +2459,7 @@ export function generateRoutes(
 					? [`\t\t\trender: [${pluginRender.names.join(", ")}],`]
 					: []),
 			...(table === undefined ? [] : [`\t\t\tforms: ${table},`]),
+			...(serverServices.names.length > 0 ? [`\t\t\tservices,`] : []),
 			`\t\t}),`,
 			`\t)`,
 		);
@@ -2348,6 +2507,7 @@ export function generateRoutes(
 				`\t\t\t\t${JSON.stringify(one.id)}: () => import(${specifier(one.file)}),`,
 			]),
 			`\t\t\t},`,
+			...(serverServices.names.length > 0 ? [`\t\t\tservices,`] : []),
 			`\t\t}),`,
 			`\t)`,
 		);
@@ -2367,6 +2527,13 @@ export function generateRoutes(
 			.map((name) => `.use(${name})`)
 			.join("")};`,
 		...chains,
+		...(serverServices.names.length > 0
+			? [
+					``,
+					`// The factories of a request's services, the plugins' and then the app's.`,
+					`const services = [${serverServices.names.join(", ")}];`,
+				]
+			: []),
 		...(assets.length > 0
 			? [
 					``,
@@ -2385,6 +2552,27 @@ export function generateRoutes(
 		...levels,
 		`}`,
 		``,
+		...(serviced
+			? [
+					`/** The services of a request, which the server's functions have. */`,
+					`export type ServerServices = ${merged(serverServices.names.map((name) => `ReturnType<typeof ${name}>`))};`,
+					``,
+					`/** The browser's services, which the browser's functions have. */`,
+					`export type ClientServices = ${merged(clientServices.types)};`,
+					``,
+					`/**`,
+					` * The services of a \`load\`, a \`beforeLoad\`, and a component`,
+					options.spa
+						? ` * (\`useServices<Services>()\`): the browser's, since the app has no server.`
+						: ` * (\`useServices<Services>()\`), which run on both sides: those that both`,
+					...(options.spa ? [] : [` * sides have, by their names.`]),
+					` */`,
+					options.spa
+						? `export type Services = ClientServices;`
+						: `export type Services = SharedServices<ServerServices, ClientServices>;`,
+					``,
+				]
+			: []),
 		`/**`,
 		` * The pattern of each page's route. \`usePattern<Pattern>()\` returns the`,
 		` * pattern of the page that a component is rendered on.`,
@@ -2454,6 +2642,8 @@ export function generateRoutes(
 		"type CtxOf",
 		"type DataOf",
 		"type HeadOf",
+		"type MergedServices",
+		"type SharedServices",
 		"type Within",
 	]);
 
@@ -2473,6 +2663,8 @@ export function generateRoutes(
 		...pluginHooks.lines,
 		...pluginRoutes.lines,
 		...pluginRender.lines,
+		...serverServices.lines,
+		...clientServices.lines,
 		body,
 	].join("\n");
 }
@@ -2514,6 +2706,11 @@ export function generateClientRoutes(
 	const [renderer] = renderers.values();
 
 	const pluginHooks = importModules(modules.clientHooks, "hooks", (module) =>
+		rendererSpecifier(module, options.root, options.clientFile),
+	);
+	// The factories of the browser's services, the plugins' and then the
+	// app's.
+	const services = importModules(modules.clientServices, "services", (module) =>
 		rendererSpecifier(module, options.root, options.clientFile),
 	);
 
@@ -2573,7 +2770,7 @@ export function generateClientRoutes(
 			: [
 					`import ${JSON.stringify(rendererSpecifier(renderer.preamble, options.root, options.clientFile))};`,
 				]),
-		`import { ${addresses ? "localizedFind" : "matcher"}${pluginHooks.names.length > 0 ? ", pluginHooks" : ""} } from ${JSON.stringify(options.clientRuntime)};`,
+		`import { ${services.names.length > 0 ? "browserServices, " : ""}${addresses ? "localizedFind" : "matcher"}${pluginHooks.names.length > 0 ? ", pluginHooks" : ""} } from ${JSON.stringify(options.clientRuntime)};`,
 		...(addresses
 			? [
 					addresses.export === "default"
@@ -2589,6 +2786,7 @@ export function generateClientRoutes(
 				]
 			: []),
 		...pluginHooks.lines,
+		...services.lines,
 		...(importers.length > 0 ? [``, ...importers] : []),
 		``,
 		`/** The pages' renderer. */`,
@@ -2600,6 +2798,11 @@ export function generateClientRoutes(
 		pluginHooks.names.length > 0
 			? `export const hooks = pluginHooks([${pluginHooks.names.join(", ")}]);`
 			: `export const hooks = [];`,
+		``,
+		`/** The factories of the browser's services, which \`start()\` is given. */`,
+		services.names.length > 0
+			? `export const services = browserServices([${services.names.join(", ")}]);`
+			: `export const services = [];`,
 		``,
 		`/**`,
 		` * The pages, for the browser. The server refers to a page by its index in`,

@@ -57,17 +57,15 @@ export default function ProjectsPage(props: Level["props"]) {
 
 ## Filling the cache in a load function
 
-A [`load`](loading-data-on-both-sides.md) runs on the server for a document and in the browser for a navigation, so it can fill the query client of the side that it runs on. It needs both clients outside a component. The plugin of [Writing a plugin](writing-a-plugin.md) has them: The request's client is `ctx.queries` on the server, and the plugin's browser module exports the browser's client.
+A [`load`](loading-data-on-both-sides.md) runs on the server for a document and in the browser for a navigation, so it can fill the query client of the side that it runs on. It needs both clients outside a component. The plugin of [Writing a plugin](writing-a-plugin.md) provides them as a [service](services.md): `services.queries` is the request's client on the server, and the browser's client in the browser.
 
 ```tsx
 // src/routes/(app)/projects.page.tsx
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { client as browserClient } from "../../queries/browser.ts";
 import { listProjects } from "./projects.ts";
 
 export async function load(c: Level["load"]) {
-  const client = c.ctx ? c.ctx.queries : browserClient;
-  await client.query({
+  await c.services.queries.query({
     queryKey: ["projects"],
     queryFn: ({ signal }) => listProjects.run(c, undefined, { signal }),
   });
@@ -85,8 +83,7 @@ export default function ProjectsPage() {
 ```
 
 - **For a document, the request's client has the data before the page is rendered.** The component's query fetches nothing on the server, the plugin sends the data with the document, and the browser's client starts with it. The browser sends no request when it hydrates the page, as long as the data isn't stale.
-- **For a navigation, the `load` fills the browser's client.** `client.query()` returns the data that the client already has while that data is fresh, so a second visit to the page sends no request. The library's `staleTime` determines when the data is stale.
-- **The `load` can start the query without waiting for it**: `void client.query({ … }).catch(() => {})`, without the `await`. The page is rendered while the query is fetched, and a component that reads the query with `useSuspenseQuery` inside a `<Suspense>` waits for it. On the server, the page streams, and the plugin sends the query's data just before that part. With Preact, the server waits for that part before it sends the document. After a navigation, the part shows its fallback until the data arrives, and the browser sends one request, which the `load` started. The `catch` is there because nothing awaits the promise. The query keeps the error, and the component throws it when it's rendered.
+- **For a navigation, the `load` fills the browser's client.** `query()` returns the data that the client already has while that data is fresh, so a second visit to the page sends no request. The library's `staleTime` determines when the data is stale.
+- **The `load` can start the query without waiting for it**: `void c.services.queries.query({ … }).catch(() => {})`, without the `await`. The page is rendered while the query is fetched, and a component that reads the query with `useSuspenseQuery` inside a `<Suspense>` waits for it. On the server, the page streams, and the plugin sends the query's data just before that part. With Preact, the server waits for that part before it sends the document. After a navigation, the part shows its fallback until the data arrives, and the browser sends one request, which the `load` started. The `catch` is there because nothing awaits the promise. The query keeps the error, and the component throws it when it's rendered.
 - **The `load` returns no data.** The document has the query's data once, in the plugin's script, and the page's own data is empty.
 - **`run(c, …)` takes the argument of the `load`.** On the server, it calls the query with the request's context. In the browser, it calls the query for the page that's loaded; see [Calling a server query](loading-data-on-both-sides.md#calling-a-server-query).
-- **Only use the browser's client where `c.ctx` is `undefined`.** The server imports the plugin's browser module with the page, and a client in a module is shared by every request there.

@@ -262,7 +262,12 @@ describe("what an app without a server refuses", () => {
 			name: "test-plugin",
 			api: { bartokPages: api },
 		});
-		for (const kind of ["serverHooks", "serverRoutes", "serverRender"]) {
+		for (const kind of [
+			"serverHooks",
+			"serverRoutes",
+			"serverRender",
+			"serverServices",
+		]) {
 			await expect(
 				resolveConfig(
 					inline({
@@ -290,6 +295,54 @@ describe("what an app without a server refuses", () => {
 		);
 		expect(client).toContain(`import hooks0 from "./plugin.ts";`);
 		expect(client).toContain(`export const hooks = pluginHooks([hooks0]);`);
+	});
+
+	it("services of a server, while those of the browser are every function's", async () => {
+		expect(() =>
+			routes({ spa: true, serverServices: "src/services.server.ts" }),
+		).toThrow(
+			"`spa` does not support `serverServices`. A single-page app has no server: name the services' factory in `clientServices`",
+		);
+
+		await resolveConfig(
+			inline({
+				plugins: [
+					...plugins({ clientServices: "src/services.ts" }),
+					{
+						name: "test-plugin",
+						api: {
+							bartokPages: { clientServices: join(root, "src/plugin.ts") },
+						},
+					},
+				],
+			}),
+			"build",
+		);
+		const client = await readFile(
+			join(root, "src/routes.client.gen.ts"),
+			"utf8",
+		);
+		// The plugin's, and then the app's own.
+		expect(client).toContain(
+			[
+				`import services0 from "./plugin.ts";`,
+				`import services1 from "./services.ts";`,
+			].join("\n"),
+		);
+		expect(client).toContain(
+			`export const services = browserServices([services0, services1]);`,
+		);
+
+		const server = await readFile(join(root, "src/routes.gen.ts"), "utf8");
+		expect(server).toContain(
+			`export type ClientServices = MergedServices<[ReturnType<typeof clientServices0>, ReturnType<typeof clientServices1>]>;`,
+		);
+		expect(server).toContain(`export type Services = ClientServices;`);
+		// The types alone: the server's file runs no factory of the browser.
+		expect(server).not.toMatch(/^import (?!type).*services/m);
+
+		// As it was, for the tests after this one.
+		await resolveConfig(inline(), "build");
 	});
 
 	it("prerendering, and a browser entry other than what `index.html` names", () => {

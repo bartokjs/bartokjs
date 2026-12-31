@@ -41,10 +41,12 @@ const ParamsContext = createContext<
 const PatternContext = createContext<string | undefined>(undefined);
 // The URL that the page was rendered for.
 const RenderedContext = createContext<string | undefined>(undefined);
-// The request's context, on the server.
-const RequestContextContext = createContext<RequestContext | undefined>(
-	undefined,
-);
+// What the page reaches that is the request's on the server: its context,
+// and the app's services, which are read from it when a component asks, so
+// that a request whose page reads none creates none.
+const RequestContextContext = createContext<
+	Pick<Reach, "context" | "services"> | undefined
+>(undefined);
 
 /**
  * What `<ClientOnly>` asks the browser's half of the renderer. The server's
@@ -122,11 +124,7 @@ export function within(
 									RenderedContext.Provider,
 									{ value: rendered },
 									// In the browser's tree too, where it has nothing.
-									h(
-										RequestContextContext.Provider,
-										{ value: reach.context },
-										children,
-									),
+									h(RequestContextContext.Provider, { value: reach }, children),
 								),
 							),
 						),
@@ -278,7 +276,25 @@ export function usePattern<Pattern extends string = string>(): Pattern {
 export function useRequestContext<
 	Context extends RequestContext = RequestContext,
 >(): Context | undefined {
-	return useContext(RequestContextContext) as Context | undefined;
+	return useContext(RequestContextContext)?.context as Context | undefined;
+}
+
+/**
+ * Returns the app's services, by their names: the request's on the server,
+ * and the browser's in the browser. The type parameter is the type of the
+ * result, which the generated routes export as `Services`:
+ * `useServices<Services>()`. It has the services that both sides have.
+ *
+ * The services are what the factories of `serverServices` and
+ * `clientServices` return, the app's and the plugins'. On the server, they
+ * are created when the first of them is read for the request.
+ */
+export function useServices<
+	Services extends object = Record<string, unknown>,
+>(): Services {
+	const reach = useContext(RequestContextContext);
+	if (!reach) throw new Error("useServices() was called outside a page");
+	return reach.services as Services;
 }
 
 /**

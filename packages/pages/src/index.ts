@@ -81,9 +81,14 @@ export type { NamedFailure } from "./payload.ts";
 export type { Level, Part } from "./plan.ts";
 export type {
 	ClientHooks,
+	ClientServicesFactory,
+	ClientStartInfo,
+	MergedServices,
 	ServerRender,
 	ServerRenderHooks,
 	ServerRenderInfo,
+	ServerServicesFactory,
+	SharedServices,
 } from "./plugin.ts";
 export type {
 	BrowserRenderer,

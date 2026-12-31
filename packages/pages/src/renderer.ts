@@ -74,6 +74,12 @@ export interface Reach {
 	 * it on the server.
 	 */
 	readonly context?: RequestContext | undefined;
+	/**
+	 * The app's services, by their names: the request's on the server,
+	 * which are created when this is first read, and the browser's in the
+	 * browser. The renderer's `useServices()` returns them.
+	 */
+	readonly services: object;
 }
 
 /** A renderer's result on the server: the whole page, or a stream. */

@@ -1,5 +1,4 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { client as browsers } from "../../plugins/queries/browser.ts";
 import type { Levels } from "../../routes.react.gen.ts";
 import { told } from "../both/told.ts";
 
@@ -12,7 +11,7 @@ export const head: Level["head"] = { title: "A load that fills the client" };
 // with the document, and the browser's for a navigation, which asks the
 // server only when what it has is stale.
 export async function load(c: Level["load"]) {
-	const client = c.ctx ? c.ctx.queries : browsers;
+	const client = c.services.queries;
 	await client.query({
 		queryKey: ["told", "both"],
 		queryFn: ({ signal }) => told.run(c, { text: "cached" }, { signal }),

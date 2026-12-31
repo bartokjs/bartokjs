@@ -1411,6 +1411,8 @@ describe("the file of the routes", () => {
 			serverRoutes: [],
 			serverRender: [],
 			clientHooks: [],
+			serverServices: [],
+			clientServices: [],
 		};
 
 		it("begins the outermost chain with the hooks, in the order of the plugins, and gives it to every level and every server function", () => {
@@ -1538,8 +1540,134 @@ describe("the file of the routes", () => {
 			);
 		});
 
+		it("has the factories of the services in both files, the plugins' and then the app's, and the types of each side's", () => {
+			const modules = {
+				...NONE,
+				serverServices: [
+					{ module: "@test/db", export: "services", options: `{"pool":4}` },
+					{ module: "/app/src/services.server.ts", export: "default" },
+				],
+				clientServices: [
+					{ module: "@test/db/browser", export: "services", options: `{}` },
+					{ module: "/app/src/services.client.ts", export: "default" },
+				],
+			};
+			const exports = (module: string) =>
+				new Set([
+					...(EXPORTS[module] ?? []),
+					...(module === "src/routes/admin/layout.tsx"
+						? ["serverBeforeLoad", "clientBeforeLoad", "serverLoad"]
+						: []),
+					...(module === "src/routes/admin/(admin).page.tsx"
+						? ["load"]
+						: ["clientLoad"]),
+				]);
+			const code = generateRoutes(
+				ROUTES,
+				exports,
+				OPTIONS,
+				[
+					{
+						kind: "query",
+						file: "src/find.ts",
+						name: "find",
+						id: "f1",
+					} as never,
+				],
+				[],
+				modules,
+			);
+			expect(code).toContain(
+				[
+					`import { services as services0Of } from "@test/db";`,
+					`import services1 from "./services.server.ts";`,
+					`const services0 = services0Of({"pool":4});`,
+					`import type { services as clientServices0 } from "@test/db/browser";`,
+					`import type clientServices1 from "./services.client.ts";`,
+				].join("\n"),
+			);
+			expect(code).toContain(`const services = [services0, services1];`);
+			// Every page and every group of server functions is given them.
+			expect(code.match(/^\t\t\tservices,$/gm)).toHaveLength(3);
+			expect(code).toMatch(/queries\(\{\n(.*\n)*?\t\t\tservices,\n\t\t\}\),/);
+
+			// A function of the server has the server's, one of the browser
+			// the browser's, and one of both sides those that both have.
+			expect(code).toContain(
+				[
+					`export type ServerServices = MergedServices<[ReturnType<typeof services0>, ReturnType<typeof services1>]>;`,
+					``,
+					`/** The browser's services, which the browser's functions have. */`,
+					// One with options is a function that returns the factory.
+					`export type ClientServices = MergedServices<[ReturnType<ReturnType<typeof clientServices0>>, ReturnType<typeof clientServices1>]>;`,
+				].join("\n"),
+			);
+			expect(code).toContain(
+				`export type Services = SharedServices<ServerServices, ClientServices>;`,
+			);
+			expect(code).toContain(
+				`serverBeforeLoad: ServerBeforeLoadContext<PathParams<"/admin">, Levels["admin/layout"]["ctx"], {}, ServerServices>;`,
+			);
+			expect(code).toContain(
+				`serverLoad: ServerLoadContext<PathParams<"/admin">, Levels["admin/layout"]["ctx"], DataOf<typeof l0.serverBeforeLoad>, ServerServices>;`,
+			);
+			expect(code).toContain(
+				`clientBeforeLoad: ClientBeforeLoadContext<PathParams<"/admin">, {}, ClientServices>;`,
+			);
+			expect(code).toContain(
+				`clientLoad: ClientLoadContext<PathParams<"/app">, {}, {}, ClientServices>;`,
+			);
+			expect(code).toContain(
+				`load: LoadContext<PathParams<"/admin">, Levels["admin/(admin).page"]["ctx"], {}, Services>;`,
+			);
+
+			const client = generateClientRoutes(ROUTES, exports, OPTIONS, modules);
+			expect(client).toContain(
+				[
+					`import { browserServices, matcher } from "./lib/client.ts";`,
+					`import { services as services0Of } from "@test/db/browser";`,
+					`import services1 from "./services.client.ts";`,
+					`const services0 = services0Of({});`,
+				].join("\n"),
+			);
+			expect(client).toContain(
+				`export const services = browserServices([services0, services1]);`,
+			);
+			expect(client).not.toContain(`services.server`);
+
+			// One factory alone is its own type, and a side without any has
+			// no service.
+			const one = generateRoutes(ROUTES, exports, OPTIONS, [], [], {
+				...NONE,
+				clientServices: modules.clientServices.slice(1),
+			});
+			expect(one).toContain(`export type ServerServices = {};`);
+			expect(one).toContain(
+				`export type ClientServices = ReturnType<typeof clientServices0>;`,
+			);
+			expect(one).not.toContain(`MergedServices`);
+			expect(one).not.toContain(`\t\t\tservices,`);
+
+			// A single-page app has the browser's alone, for every function.
+			expect(
+				generateRoutes(ROUTES, exports, { ...OPTIONS, spa: true }, [], [], {
+					...NONE,
+					clientServices: modules.clientServices,
+				}),
+			).toContain(`export type Services = ClientServices;`);
+
+			// An app without services has nothing of them, but what the
+			// browser's entry gives to `start()`.
+			const without = generateRoutes(ROUTES, exports, OPTIONS, [], [], NONE);
+			expect(without).not.toMatch(/services/i);
+			expect(generateClientRoutes(ROUTES, exports, OPTIONS)).toContain(
+				`export const services = [];`,
+			);
+		});
+
 		it("exports the hooks for the browser from the browser's file, which has nothing else of a plugin", () => {
 			const code = generateClientRoutes(ROUTES, exportsOf, OPTIONS, {
+				...NONE,
 				serverHooks: [{ module: "@test/server", export: "default" }],
 				serverRoutes: [{ module: "@test/server", export: "routes" }],
 				serverRender: [{ module: "@test/server", export: "render" }],
@@ -1606,6 +1734,18 @@ describe("the fixture's routes", () => {
 		],
 		clientHooks: [
 			{ module: "/app/src/vite/fixture/plugin-browser.ts", export: "default" },
+		],
+		// The plugin's, and then the app's own.
+		serverServices: [
+			{ module: PLUGIN, export: "services" },
+			{ module: "/app/src/vite/fixture/services-server.ts", export: "default" },
+		],
+		clientServices: [
+			{ module: "/app/src/vite/fixture/plugin-browser.ts", export: "services" },
+			{
+				module: "/app/src/vite/fixture/services-browser.ts",
+				export: "default",
+			},
 		],
 	};
 
@@ -1743,7 +1883,7 @@ describe("the fixture's routes", () => {
 		const home = await ask("/", { "x-plugged": "1", "x-tenant": "acme" });
 		const text = await home.text();
 		expect(text).toContain(
-			`<meta name="plugged" content="plugged for acme"></head>`,
+			`<meta name="stamped" content="stamped for acme"><meta name="plugged" content="plugged for acme"></head>`,
 		);
 		expect(text).toContain(
 			`<!--part 0--><div id="root"><div data-mark="plugged"><div id="root" data-title="Fixture"><main>home</main></div></div></div>`,
@@ -1754,6 +1894,24 @@ describe("the fixture's routes", () => {
 			Levels["admin/layout"]["serverBeforeLoad"]["ctx"]["plugged"]
 		>().toBeString();
 		expectTypeOf<Levels["(home).page"]["ctx"]["plugged"]>().toBeString();
+	});
+
+	it("have the services of a request, the plugin's and then the app's own, which replaces the plugin's of the same name", async () => {
+		const ask = await asking();
+		// The plugin's is made of what its hooks added to the context, and
+		// the app's of what the app has before the pages.
+		const rest = await ask("/nowhere", { "x-tenant": "acme" });
+		expect(rest.headers.get("x-services")).toBe("stamped for acme, acme");
+
+		expectTypeOf<
+			Levels["[...rest].page"]["serverLoad"]["services"]["tenant"]
+		>().toEqualTypeOf<{ name: string }>();
+		expectTypeOf<
+			Levels["[...rest].page"]["serverLoad"]["services"]["onServer"]
+		>().toEqualTypeOf<true>();
+		expectTypeOf<
+			Levels["admin/layout"]["serverBeforeLoad"]["services"]["stamp"]
+		>().toBeString();
 	});
 
 	it("leave the rest of the paths to the last page", async () => {
@@ -1960,6 +2118,67 @@ describe("in Vite", () => {
 		);
 		expect(client).toContain(
 			`export const hooks = pluginHooks([hooks0, hooks1]);`,
+		);
+	});
+
+	it("writes the app's own services after the plugins', by the module that each option names", async () => {
+		const plugin: Plugin = {
+			name: "services-plugin",
+			api: {
+				bartokPages: {
+					serverServices: {
+						module: "@test/db",
+						export: "services",
+						options: { pool: 4 },
+					},
+					clientServices: "@test/db/browser",
+				} satisfies PagesApi,
+			},
+		};
+
+		await resolveConfig(
+			{
+				root,
+				configFile: false,
+				logLevel: "silent",
+				plugins: [
+					renderer(),
+					fsRoutes(),
+					plugin,
+					routes({
+						// A path from Vite's root, and a named export.
+						serverServices: "src/services.server.ts",
+						clientServices: { module: "src/services.ts", export: "browser" },
+					}),
+				],
+			},
+			"build",
+		);
+
+		const code = await generated();
+		expect(code).toContain(
+			[
+				`import { services as services0Of } from "@test/db";`,
+				`import services1 from "./services.server.ts";`,
+				`const services0 = services0Of({"pool":4});`,
+				`import type clientServices0 from "@test/db/browser";`,
+				`import type { browser as clientServices1 } from "./services.ts";`,
+			].join("\n"),
+		);
+		expect(code).toContain(`const services = [services0, services1];`);
+
+		const client = await readFile(
+			join(root, "src/routes.client.gen.ts"),
+			"utf8",
+		);
+		expect(client).toContain(
+			[
+				`import services0 from "@test/db/browser";`,
+				`import { browser as services1 } from "./services.ts";`,
+			].join("\n"),
+		);
+		expect(client).toContain(
+			`export const services = browserServices([services0, services1]);`,
 		);
 	});
 

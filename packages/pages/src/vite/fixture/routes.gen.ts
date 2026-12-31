@@ -12,6 +12,8 @@ import {
 	type CtxOf,
 	type DataOf,
 	type HeadOf,
+	type MergedServices,
+	type SharedServices,
 	type Within,
 } from "../../index.ts";
 import { renderer as r0 } from "@bartokjs/preact/server";
@@ -19,6 +21,10 @@ import { hooks as hooks0 } from "./plugin.ts";
 import { routes as routes0 } from "./plugin.ts";
 import { render as render0Of } from "./plugin.ts";
 const render0 = render0Of({"mark":"plugged"});
+import { services as services0 } from "./plugin.ts";
+import services1 from "./services-server.ts";
+import type { services as clientServices0 } from "./plugin-browser.ts";
+import type clientServices1 from "./services-browser.ts";
 import type { shared as outside } from "./shared.ts";
 import * as l0 from "./routes/layout.ts";
 import * as l1 from "./routes/admin/layout.ts";
@@ -40,6 +46,9 @@ const hl2 = chain<Within<"/admin/{org}"> & Outside>().use(cl1).beforeHandler(ent
 const cl2 = hl2.beforeHandler(serverBefore(2, l2.serverBeforeLoad));
 const hp2 = chain<Within<"/admin/{org}/members/{id}"> & Outside>().use(cl2).beforeHandler(entering(3)).use(p2.serverHooks);
 
+// The factories of a request's services, the plugins' and then the app's.
+const services = [services0, services1];
+
 /**
  * The types of each page and layout: the context that its hooks start from
  * (`chain<Levels["layout"]["outside"]>()`), the context after them (`ctx`),
@@ -57,15 +66,15 @@ export interface Levels {
 		outside: CtxOf<typeof hl0> & { params: PathParams<"/admin/{org}"> };
 		ctx: CtxOf<typeof hl0> & { params: PathParams<"/admin/{org}"> };
 		props: Levels["layout"]["props"];
-		serverBeforeLoad: ServerBeforeLoadContext<PathParams<"/admin/{org}">, Levels["admin/layout"]["ctx"], {}>;
+		serverBeforeLoad: ServerBeforeLoadContext<PathParams<"/admin/{org}">, Levels["admin/layout"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["admin/layout"]["props"], PathParams<"/admin/{org}">>;
 	};
 	"admin/[org]/layout": {
 		outside: CtxOf<typeof cl1> & { params: PathParams<"/admin/{org}"> };
 		ctx: CtxOf<typeof hl2> & { params: PathParams<"/admin/{org}"> };
 		props: Levels["admin/layout"]["props"] & DataOf<typeof l2.serverLoad>;
-		serverBeforeLoad: ServerBeforeLoadContext<PathParams<"/admin/{org}">, Levels["admin/[org]/layout"]["ctx"], DataOf<typeof l1.serverBeforeLoad>>;
-		serverLoad: ServerLoadContext<PathParams<"/admin/{org}">, Levels["admin/[org]/layout"]["ctx"], DataOf<typeof l1.serverBeforeLoad> & DataOf<typeof l2.serverBeforeLoad>>;
+		serverBeforeLoad: ServerBeforeLoadContext<PathParams<"/admin/{org}">, Levels["admin/[org]/layout"]["ctx"], DataOf<typeof l1.serverBeforeLoad>, ServerServices>;
+		serverLoad: ServerLoadContext<PathParams<"/admin/{org}">, Levels["admin/[org]/layout"]["ctx"], DataOf<typeof l1.serverBeforeLoad> & DataOf<typeof l2.serverBeforeLoad>, ServerServices>;
 		head: HeadOf<Levels["admin/[org]/layout"]["props"], PathParams<"/admin/{org}">>;
 	};
 	"(home).page": {
@@ -78,24 +87,37 @@ export interface Levels {
 		outside: CtxOf<typeof cl2> & { params: PathParams<"/admin/{org}"> };
 		ctx: CtxOf<typeof cl2> & { params: PathParams<"/admin/{org}"> };
 		props: Levels["admin/[org]/layout"]["props"] & DataOf<typeof p1.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/admin/{org}">, Levels["admin/[org]/(org).page"]["ctx"], DataOf<typeof l1.serverBeforeLoad> & DataOf<typeof l2.serverBeforeLoad>>;
+		serverLoad: ServerLoadContext<PathParams<"/admin/{org}">, Levels["admin/[org]/(org).page"]["ctx"], DataOf<typeof l1.serverBeforeLoad> & DataOf<typeof l2.serverBeforeLoad>, ServerServices>;
 		head: HeadOf<Levels["admin/[org]/(org).page"]["props"], PathParams<"/admin/{org}">>;
 	};
 	"admin/[org]/members/[id].page": {
 		outside: CtxOf<typeof cl2> & { params: PathParams<"/admin/{org}/members/{id}"> };
 		ctx: CtxOf<typeof hp2> & { params: PathParams<"/admin/{org}/members/{id}"> };
 		props: Levels["admin/[org]/layout"]["props"] & DataOf<typeof p2.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/admin/{org}/members/{id}">, Levels["admin/[org]/members/[id].page"]["ctx"], DataOf<typeof l1.serverBeforeLoad> & DataOf<typeof l2.serverBeforeLoad>>;
+		serverLoad: ServerLoadContext<PathParams<"/admin/{org}/members/{id}">, Levels["admin/[org]/members/[id].page"]["ctx"], DataOf<typeof l1.serverBeforeLoad> & DataOf<typeof l2.serverBeforeLoad>, ServerServices>;
 		head: HeadOf<Levels["admin/[org]/members/[id].page"]["props"], PathParams<"/admin/{org}/members/{id}">>;
 	};
 	"[...rest].page": {
 		outside: CtxOf<typeof hl0> & { params: PathParams<"{+rest}"> };
 		ctx: CtxOf<typeof hl0> & { params: PathParams<"{+rest}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p3.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"{+rest}">, Levels["[...rest].page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"{+rest}">, Levels["[...rest].page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["[...rest].page"]["props"], PathParams<"{+rest}">>;
 	};
 }
+
+/** The services of a request, which the server's functions have. */
+export type ServerServices = MergedServices<[ReturnType<typeof services0>, ReturnType<typeof services1>]>;
+
+/** The browser's services, which the browser's functions have. */
+export type ClientServices = MergedServices<[ReturnType<typeof clientServices0>, ReturnType<typeof clientServices1>]>;
+
+/**
+ * The services of a `load`, a `beforeLoad`, and a component
+ * (`useServices<Services>()`), which run on both sides: those that both
+ * sides have, by their names.
+ */
+export type Services = SharedServices<ServerServices, ClientServices>;
 
 /**
  * The pattern of each page's route. `usePattern<Pattern>()` returns the
@@ -120,6 +142,7 @@ export const pages = plugin<Outside>()
 			page: () => import("./routes/(home).page.ts"),
 			chain: hl0,
 			render: [render0],
+			services,
 		}),
 	)
 	.use(
@@ -131,6 +154,7 @@ export const pages = plugin<Outside>()
 			page: () => import("./routes/admin/[org]/(org).page.ts"),
 			chain: cl2,
 			render: [render0],
+			services,
 		}),
 	)
 	.use(
@@ -142,6 +166,7 @@ export const pages = plugin<Outside>()
 			page: p2,
 			chain: hp2,
 			render: [render0],
+			services,
 		}),
 	)
 	.use(
@@ -153,5 +178,6 @@ export const pages = plugin<Outside>()
 			page: () => import("./routes/[...rest].page.ts"),
 			chain: hl0,
 			render: [render0],
+			services,
 		}),
 	);

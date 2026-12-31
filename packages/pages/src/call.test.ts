@@ -171,6 +171,7 @@ describe("a query in the browser", () => {
 			url: new URL("http://localhost/orgs/globex"),
 			signal: undefined,
 			fetch,
+			services: {},
 			ctx: undefined,
 			locals: {},
 			[LOADS]: {

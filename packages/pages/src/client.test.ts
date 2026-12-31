@@ -88,6 +88,7 @@ const rendered = (shown: Shown) =>
 			navigation: stillNavigation(shown.url),
 			forms: stillForms(shown.payload.form),
 			refetch: stillRefetch(),
+			services: {},
 			markups: stillMarkups(),
 			params: shown.payload.params,
 			pattern: "",
@@ -486,6 +487,7 @@ describe("the page of a document that has no payload", () => {
 						navigation: stillNavigation(shown.url),
 						forms: stillForms(undefined),
 						refetch: stillRefetch(),
+						services: {},
 						markups: stillMarkups(),
 						params: shown.payload.params,
 						pattern: "",
@@ -1514,6 +1516,47 @@ describe("a level's load of the browser", () => {
 			} finally {
 				vi.unstubAllGlobals();
 			}
+		});
+
+		test("has the browser's services, as every load and before-load of the browser has", async () => {
+			const services = { api: {}, queries: {} };
+			const seen: Record<string, unknown> = {};
+			const keep = (name: string) => (c: { services: object }) => {
+				seen[name] = c.services;
+				return {};
+			};
+			const routes: ClientRoute[] = [
+				{
+					layouts: [
+						() =>
+							Promise.resolve({
+								beforeLoad: keep("beforeLoad"),
+								clientLoad: keep("clientLoad"),
+							}),
+						() =>
+							Promise.resolve({ clientBeforeLoad: keep("clientBeforeLoad") }),
+					],
+					page: () => Promise.resolve({ load: keep("load") }),
+					data: false,
+				},
+			];
+			const find: Find = () => ({ found: true, data: 0, params: {} });
+			const options = { routes, find, origin: ORIGIN, reload: () => {} };
+
+			await createClient({ ...options, services }).load("/inbox");
+			expect(Object.keys(seen).sort()).toEqual([
+				"beforeLoad",
+				"clientBeforeLoad",
+				"clientLoad",
+				"load",
+			]);
+			for (const [name, given] of Object.entries(seen)) {
+				expect(given, name).toBe(services);
+			}
+
+			// An app without any has an empty object.
+			await createClient(options).load("/inbox");
+			expect(seen.load).toEqual({});
 		});
 
 		test("gives its value as it is, with what devalue could not have written", async () => {

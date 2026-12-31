@@ -19,6 +19,8 @@ import {
 	type CtxOf,
 	type DataOf,
 	type HeadOf,
+	type MergedServices,
+	type SharedServices,
 	type Within,
 } from "@bartokjs/pages";
 import { renderer as r0 } from "@bartokjs/preact/server-suspense";
@@ -26,6 +28,10 @@ import { hooks as hooks0 } from "./plugins/queries/server.ts";
 import { routes as routes0 } from "./plugins/queries/server.ts";
 import { render as render0Of } from "./plugins/queries/server.ts";
 const render0 = render0Of({"name":"sentQueries"});
+import { services as services0 } from "./plugins/queries/server.ts";
+import services1 from "./services.server.ts";
+import type { services as clientServices0 } from "./plugins/queries/browser.ts";
+import type clientServices1 from "./services.client.ts";
 import type { shared as outside } from "./shared.ts";
 import * as l0 from "./routes/layout.tsx";
 import * as l1 from "./routes/both/fetched/layout.tsx";
@@ -45,9 +51,10 @@ import * as l14 from "./routes/markup/layout.tsx";
 import * as l15 from "./routes/mutate/[org]/layout.tsx";
 import * as l16 from "./routes/nav/layout.tsx";
 import * as l17 from "./routes/query/layout.tsx";
-import * as l18 from "./routes/session/layout.tsx";
-import * as l19 from "./routes/stored/layout.tsx";
-import * as l20 from "./routes/theme/layout.tsx";
+import * as l18 from "./routes/services/kinds/layout.tsx";
+import * as l19 from "./routes/session/layout.tsx";
+import * as l20 from "./routes/stored/layout.tsx";
+import * as l21 from "./routes/theme/layout.tsx";
 import type * as p0 from "./routes/(home).page.tsx";
 import type * as p1 from "./routes/404/deep/found.page.tsx";
 import type * as p2 from "./routes/404/deep/[...notFound].page.tsx";
@@ -141,25 +148,28 @@ import type * as p89 from "./routes/redirect/target.page.tsx";
 import type * as p90 from "./routes/refetch/(refetch).page.tsx";
 import type * as p91 from "./routes/request-context/(request-context).page.tsx";
 import type * as p92 from "./routes/request-context/elsewhere.page.tsx";
-import type * as p93 from "./routes/session/(session).page.tsx";
-import type * as p94 from "./routes/sides/(sides).page.tsx";
-import type * as p95 from "./routes/status/(status).page.tsx";
-import type * as p96 from "./routes/stored/(stored).page.tsx";
-import type * as p97 from "./routes/stored/cached.page.tsx";
-import type * as p98 from "./routes/stored/plain.page.tsx";
-import type * as p99 from "./routes/stored/same.page.tsx";
-import type * as p100 from "./routes/stream/(stream).page.tsx";
-import type * as p101 from "./routes/stream/broken.page.tsx";
-import type * as p102 from "./routes/stream/broken-whole.page.tsx";
-import type * as p103 from "./routes/stream/slow.page.tsx";
-import type * as p104 from "./routes/stream/whole.page.tsx";
-import type * as p105 from "./routes/theme/(theme).page.tsx";
-import type * as p106 from "./routes/theme/client.page.tsx";
-import type * as p107 from "./routes/theme/loaded.page.tsx";
-import type * as p108 from "./routes/theme/other.page.tsx";
-import type * as p109 from "./routes/title.page.tsx";
-import type * as p110 from "./routes/use-id/(use-id).page.tsx";
-import type * as p111 from "./routes/[...notFound].page.tsx";
+import type * as p93 from "./routes/services/(services).page.tsx";
+import type * as p94 from "./routes/services/kinds/(kinds).page.tsx";
+import type * as p95 from "./routes/services/loaded.page.tsx";
+import type * as p96 from "./routes/session/(session).page.tsx";
+import type * as p97 from "./routes/sides/(sides).page.tsx";
+import type * as p98 from "./routes/status/(status).page.tsx";
+import type * as p99 from "./routes/stored/(stored).page.tsx";
+import type * as p100 from "./routes/stored/cached.page.tsx";
+import type * as p101 from "./routes/stored/plain.page.tsx";
+import type * as p102 from "./routes/stored/same.page.tsx";
+import type * as p103 from "./routes/stream/(stream).page.tsx";
+import type * as p104 from "./routes/stream/broken.page.tsx";
+import type * as p105 from "./routes/stream/broken-whole.page.tsx";
+import type * as p106 from "./routes/stream/slow.page.tsx";
+import type * as p107 from "./routes/stream/whole.page.tsx";
+import type * as p108 from "./routes/theme/(theme).page.tsx";
+import type * as p109 from "./routes/theme/client.page.tsx";
+import type * as p110 from "./routes/theme/loaded.page.tsx";
+import type * as p111 from "./routes/theme/other.page.tsx";
+import type * as p112 from "./routes/title.page.tsx";
+import type * as p113 from "./routes/use-id/(use-id).page.tsx";
+import type * as p114 from "./routes/[...notFound].page.tsx";
 
 // Each level's chain: its hooks and its before-load, after the chains of
 // the levels around it. The outermost chain is the one that the app uses
@@ -175,7 +185,11 @@ const cl11 = chain<Within<"/given/{org}"> & Outside>().use(cl10).beforeHandler(s
 const cl12 = chain<Within<"/guard"> & Outside>().use(base).beforeHandler(serverBefore(1, l12.serverBeforeLoad));
 const hl15 = chain<Within<"/mutate/{org}"> & Outside>().use(base).beforeHandler(entering(1)).use(l15.serverHooks);
 const hl17 = chain<Within<"/query"> & Outside>().use(base).beforeHandler(entering(1)).use(l17.serverHooks);
-const cl18 = chain<Within<"/session"> & Outside>().use(base).beforeHandler(serverBefore(1, l18.serverBeforeLoad));
+const cl18 = chain<Within<"/services/kinds"> & Outside>().use(base).beforeHandler(serverBefore(1, l18.serverBeforeLoad));
+const cl19 = chain<Within<"/session"> & Outside>().use(base).beforeHandler(serverBefore(1, l19.serverBeforeLoad));
+
+// The factories of a request's services, the plugins' and then the app's.
+const services = [services0, services1];
 
 // The assets that a document needs for the browser's entry and each level.
 const entry = () => import("./entry.client.preact.ts?assets");
@@ -197,9 +211,10 @@ const al14 = () => import("./routes/markup/layout.tsx?assets");
 const al15 = () => import("./routes/mutate/[org]/layout.tsx?assets");
 const al16 = () => import("./routes/nav/layout.tsx?assets");
 const al17 = () => import("./routes/query/layout.tsx?assets");
-const al18 = () => import("./routes/session/layout.tsx?assets");
-const al19 = () => import("./routes/stored/layout.tsx?assets");
-const al20 = () => import("./routes/theme/layout.tsx?assets");
+const al18 = () => import("./routes/services/kinds/layout.tsx?assets");
+const al19 = () => import("./routes/session/layout.tsx?assets");
+const al20 = () => import("./routes/stored/layout.tsx?assets");
+const al21 = () => import("./routes/theme/layout.tsx?assets");
 const ap0 = () => import("./routes/(home).page.tsx?assets");
 const ap1 = () => import("./routes/404/deep/found.page.tsx?assets");
 const ap2 = () => import("./routes/404/deep/[...notFound].page.tsx?assets");
@@ -293,25 +308,28 @@ const ap89 = () => import("./routes/redirect/target.page.tsx?assets");
 const ap90 = () => import("./routes/refetch/(refetch).page.tsx?assets");
 const ap91 = () => import("./routes/request-context/(request-context).page.tsx?assets");
 const ap92 = () => import("./routes/request-context/elsewhere.page.tsx?assets");
-const ap93 = () => import("./routes/session/(session).page.tsx?assets");
-const ap94 = () => import("./routes/sides/(sides).page.tsx?assets");
-const ap95 = () => import("./routes/status/(status).page.tsx?assets");
-const ap96 = () => import("./routes/stored/(stored).page.tsx?assets");
-const ap97 = () => import("./routes/stored/cached.page.tsx?assets");
-const ap98 = () => import("./routes/stored/plain.page.tsx?assets");
-const ap99 = () => import("./routes/stored/same.page.tsx?assets");
-const ap100 = () => import("./routes/stream/(stream).page.tsx?assets");
-const ap101 = () => import("./routes/stream/broken.page.tsx?assets");
-const ap102 = () => import("./routes/stream/broken-whole.page.tsx?assets");
-const ap103 = () => import("./routes/stream/slow.page.tsx?assets");
-const ap104 = () => import("./routes/stream/whole.page.tsx?assets");
-const ap105 = () => import("./routes/theme/(theme).page.tsx?assets");
-const ap106 = () => import("./routes/theme/client.page.tsx?assets");
-const ap107 = () => import("./routes/theme/loaded.page.tsx?assets");
-const ap108 = () => import("./routes/theme/other.page.tsx?assets");
-const ap109 = () => import("./routes/title.page.tsx?assets");
-const ap110 = () => import("./routes/use-id/(use-id).page.tsx?assets");
-const ap111 = () => import("./routes/[...notFound].page.tsx?assets");
+const ap93 = () => import("./routes/services/(services).page.tsx?assets");
+const ap94 = () => import("./routes/services/kinds/(kinds).page.tsx?assets");
+const ap95 = () => import("./routes/services/loaded.page.tsx?assets");
+const ap96 = () => import("./routes/session/(session).page.tsx?assets");
+const ap97 = () => import("./routes/sides/(sides).page.tsx?assets");
+const ap98 = () => import("./routes/status/(status).page.tsx?assets");
+const ap99 = () => import("./routes/stored/(stored).page.tsx?assets");
+const ap100 = () => import("./routes/stored/cached.page.tsx?assets");
+const ap101 = () => import("./routes/stored/plain.page.tsx?assets");
+const ap102 = () => import("./routes/stored/same.page.tsx?assets");
+const ap103 = () => import("./routes/stream/(stream).page.tsx?assets");
+const ap104 = () => import("./routes/stream/broken.page.tsx?assets");
+const ap105 = () => import("./routes/stream/broken-whole.page.tsx?assets");
+const ap106 = () => import("./routes/stream/slow.page.tsx?assets");
+const ap107 = () => import("./routes/stream/whole.page.tsx?assets");
+const ap108 = () => import("./routes/theme/(theme).page.tsx?assets");
+const ap109 = () => import("./routes/theme/client.page.tsx?assets");
+const ap110 = () => import("./routes/theme/loaded.page.tsx?assets");
+const ap111 = () => import("./routes/theme/other.page.tsx?assets");
+const ap112 = () => import("./routes/title.page.tsx?assets");
+const ap113 = () => import("./routes/use-id/(use-id).page.tsx?assets");
+const ap114 = () => import("./routes/[...notFound].page.tsx?assets");
 
 /**
  * The types of each page and layout: the context that its hooks start from
@@ -330,28 +348,28 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/both/fetched"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/both/fetched"> };
 		props: Levels["layout"]["props"];
-		beforeLoad: BeforeLoadContext<PathParams<"/both/fetched">, Levels["both/fetched/layout"]["ctx"], {}>;
+		beforeLoad: BeforeLoadContext<PathParams<"/both/fetched">, Levels["both/fetched/layout"]["ctx"], {}, Services>;
 		head: HeadOf<Levels["both/fetched/layout"]["props"], PathParams<"/both/fetched">>;
 	};
 	"both/guarded/layout": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/both/guarded/{id}"> };
 		ctx: CtxOf<typeof hl2> & { params: PathParams<"/both/guarded/{id}"> };
 		props: Levels["layout"]["props"];
-		serverBeforeLoad: ServerBeforeLoadContext<PathParams<"/both/guarded/{id}">, Levels["both/guarded/layout"]["ctx"], {}>;
+		serverBeforeLoad: ServerBeforeLoadContext<PathParams<"/both/guarded/{id}">, Levels["both/guarded/layout"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["both/guarded/layout"]["props"], PathParams<"/both/guarded/{id}">>;
 	};
 	"both/passed/before/layout": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/both/passed/before"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/both/passed/before"> };
 		props: Levels["layout"]["props"];
-		beforeLoad: BeforeLoadContext<PathParams<"/both/passed/before">, Levels["both/passed/before/layout"]["ctx"], {}>;
+		beforeLoad: BeforeLoadContext<PathParams<"/both/passed/before">, Levels["both/passed/before/layout"]["ctx"], {}, Services>;
 		head: HeadOf<Levels["both/passed/before/layout"]["props"], PathParams<"/both/passed/before">>;
 	};
 	"both/passed/kept/layout": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/both/passed/kept/{id}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/both/passed/kept/{id}"> };
 		props: Levels["layout"]["props"];
-		serverBeforeLoad: ServerBeforeLoadContext<PathParams<"/both/passed/kept/{id}">, Levels["both/passed/kept/layout"]["ctx"], {}>;
+		serverBeforeLoad: ServerBeforeLoadContext<PathParams<"/both/passed/kept/{id}">, Levels["both/passed/kept/layout"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["both/passed/kept/layout"]["props"], PathParams<"/both/passed/kept/{id}">>;
 	};
 	"both/said/layout": {
@@ -388,23 +406,23 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/given"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/given"> };
 		props: Levels["layout"]["props"] & DataOf<typeof l10.serverLoad>;
-		serverBeforeLoad: ServerBeforeLoadContext<PathParams<"/given">, Levels["given/layout"]["ctx"], {}>;
-		serverLoad: ServerLoadContext<PathParams<"/given">, Levels["given/layout"]["ctx"], DataOf<typeof l10.serverBeforeLoad>>;
+		serverBeforeLoad: ServerBeforeLoadContext<PathParams<"/given">, Levels["given/layout"]["ctx"], {}, ServerServices>;
+		serverLoad: ServerLoadContext<PathParams<"/given">, Levels["given/layout"]["ctx"], DataOf<typeof l10.serverBeforeLoad>, ServerServices>;
 		head: HeadOf<Levels["given/layout"]["props"], PathParams<"/given">>;
 	};
 	"given/[org]/layout": {
 		outside: CtxOf<typeof cl10> & { params: PathParams<"/given/{org}"> };
 		ctx: CtxOf<typeof cl10> & { params: PathParams<"/given/{org}"> };
 		props: Levels["given/layout"]["props"] & DataOf<typeof l11.serverLoad>;
-		serverBeforeLoad: ServerBeforeLoadContext<PathParams<"/given/{org}">, Levels["given/[org]/layout"]["ctx"], DataOf<typeof l10.serverBeforeLoad>>;
-		serverLoad: ServerLoadContext<PathParams<"/given/{org}">, Levels["given/[org]/layout"]["ctx"], DataOf<typeof l10.serverBeforeLoad> & DataOf<typeof l11.serverBeforeLoad>>;
+		serverBeforeLoad: ServerBeforeLoadContext<PathParams<"/given/{org}">, Levels["given/[org]/layout"]["ctx"], DataOf<typeof l10.serverBeforeLoad>, ServerServices>;
+		serverLoad: ServerLoadContext<PathParams<"/given/{org}">, Levels["given/[org]/layout"]["ctx"], DataOf<typeof l10.serverBeforeLoad> & DataOf<typeof l11.serverBeforeLoad>, ServerServices>;
 		head: HeadOf<Levels["given/[org]/layout"]["props"], PathParams<"/given/{org}">>;
 	};
 	"guard/layout": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/guard"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/guard"> };
 		props: Levels["layout"]["props"];
-		serverBeforeLoad: ServerBeforeLoadContext<PathParams<"/guard">, Levels["guard/layout"]["ctx"], {}>;
+		serverBeforeLoad: ServerBeforeLoadContext<PathParams<"/guard">, Levels["guard/layout"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["guard/layout"]["props"], PathParams<"/guard">>;
 	};
 	"head/layout": {
@@ -417,7 +435,7 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/markup"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/markup"> };
 		props: Levels["layout"]["props"] & DataOf<typeof l14.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/markup">, Levels["markup/layout"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/markup">, Levels["markup/layout"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["markup/layout"]["props"], PathParams<"/markup">>;
 	};
 	"mutate/[org]/layout": {
@@ -438,18 +456,26 @@ export interface Levels {
 		props: Levels["layout"]["props"];
 		head: HeadOf<Levels["query/layout"]["props"], PathParams<"/query">>;
 	};
+	"services/kinds/layout": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/services/kinds"> };
+		ctx: CtxOf<typeof base> & { params: PathParams<"/services/kinds"> };
+		props: Levels["layout"]["props"];
+		serverBeforeLoad: ServerBeforeLoadContext<PathParams<"/services/kinds">, Levels["services/kinds/layout"]["ctx"], {}, ServerServices>;
+		clientBeforeLoad: ClientBeforeLoadContext<PathParams<"/services/kinds">, {}, ClientServices>;
+		head: HeadOf<Levels["services/kinds/layout"]["props"], PathParams<"/services/kinds">>;
+	};
 	"session/layout": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/session"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/session"> };
 		props: Levels["layout"]["props"];
-		serverBeforeLoad: ServerBeforeLoadContext<PathParams<"/session">, Levels["session/layout"]["ctx"], {}>;
+		serverBeforeLoad: ServerBeforeLoadContext<PathParams<"/session">, Levels["session/layout"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["session/layout"]["props"], PathParams<"/session">>;
 	};
 	"stored/layout": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/stored"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/stored"> };
 		props: Levels["layout"]["props"];
-		clientBeforeLoad: ClientBeforeLoadContext<PathParams<"/stored">, {}>;
+		clientBeforeLoad: ClientBeforeLoadContext<PathParams<"/stored">, {}, ClientServices>;
 		head: HeadOf<Levels["stored/layout"]["props"], PathParams<"/stored">>;
 	};
 	"theme/layout": {
@@ -462,7 +488,7 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p0.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/">, Levels["(home).page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/">, Levels["(home).page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["(home).page"]["props"], PathParams<"/">>;
 	};
 	"404/deep/found.page": {
@@ -475,7 +501,7 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/404/deep{+notFound}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/404/deep{+notFound}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p2.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/404/deep{+notFound}">, Levels["404/deep/[...notFound].page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/404/deep{+notFound}">, Levels["404/deep/[...notFound].page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["404/deep/[...notFound].page"]["props"], PathParams<"/404/deep{+notFound}">>;
 	};
 	"before-route/links.page": {
@@ -518,77 +544,77 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/both/fetched"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/both/fetched"> };
 		props: Levels["both/fetched/layout"]["props"] & DataOf<typeof p9.load>;
-		load: LoadContext<PathParams<"/both/fetched">, Levels["both/fetched/(fetched).page"]["ctx"], DataOf<typeof l1.beforeLoad>>;
+		load: LoadContext<PathParams<"/both/fetched">, Levels["both/fetched/(fetched).page"]["ctx"], DataOf<typeof l1.beforeLoad>, Services>;
 		head: HeadOf<Levels["both/fetched/(fetched).page"]["props"], PathParams<"/both/fetched">>;
 	};
 	"both/guarded/[id].page": {
 		outside: CtxOf<typeof cl2> & { params: PathParams<"/both/guarded/{id}"> };
 		ctx: CtxOf<typeof cl2> & { params: PathParams<"/both/guarded/{id}"> };
 		props: Levels["both/guarded/layout"]["props"] & DataOf<typeof p10.load>;
-		load: LoadContext<PathParams<"/both/guarded/{id}">, Levels["both/guarded/[id].page"]["ctx"]>;
+		load: LoadContext<PathParams<"/both/guarded/{id}">, Levels["both/guarded/[id].page"]["ctx"], {}, Services>;
 		head: HeadOf<Levels["both/guarded/[id].page"]["props"], PathParams<"/both/guarded/{id}">>;
 	};
 	"both/item/[id].page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/both/item/{id}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/both/item/{id}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p11.load>;
-		load: LoadContext<PathParams<"/both/item/{id}">, Levels["both/item/[id].page"]["ctx"]>;
+		load: LoadContext<PathParams<"/both/item/{id}">, Levels["both/item/[id].page"]["ctx"], {}, Services>;
 		head: HeadOf<Levels["both/item/[id].page"]["props"], PathParams<"/both/item/{id}">>;
 	};
 	"both/passed/before/(before).page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/both/passed/before"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/both/passed/before"> };
 		props: Levels["both/passed/before/layout"]["props"] & DataOf<typeof p12.load>;
-		load: LoadContext<PathParams<"/both/passed/before">, Levels["both/passed/before/(before).page"]["ctx"], DataOf<typeof l3.beforeLoad>>;
+		load: LoadContext<PathParams<"/both/passed/before">, Levels["both/passed/before/(before).page"]["ctx"], DataOf<typeof l3.beforeLoad>, Services>;
 		head: HeadOf<Levels["both/passed/before/(before).page"]["props"], PathParams<"/both/passed/before">>;
 	};
 	"both/passed/before/served.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/both/passed/before/served"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/both/passed/before/served"> };
 		props: Levels["both/passed/before/layout"]["props"] & DataOf<typeof p13.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/both/passed/before/served">, Levels["both/passed/before/served.page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/both/passed/before/served">, Levels["both/passed/before/served.page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["both/passed/before/served.page"]["props"], PathParams<"/both/passed/before/served">>;
 	};
 	"both/passed/kept/[id].page": {
 		outside: CtxOf<typeof cl4> & { params: PathParams<"/both/passed/kept/{id}"> };
 		ctx: CtxOf<typeof cl4> & { params: PathParams<"/both/passed/kept/{id}"> };
 		props: Levels["both/passed/kept/layout"]["props"] & ({} | DataOf<typeof p14.clientLoad>);
-		clientLoad: ClientLoadContext<PathParams<"/both/passed/kept/{id}">, {}, {}>;
+		clientLoad: ClientLoadContext<PathParams<"/both/passed/kept/{id}">, {}, {}, ClientServices>;
 		head: HeadOf<Levels["both/passed/kept/[id].page"]["props"], PathParams<"/both/passed/kept/{id}">>;
 	};
 	"both/passed/target.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/both/passed/target"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/both/passed/target"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p15.load>;
-		load: LoadContext<PathParams<"/both/passed/target">, Levels["both/passed/target.page"]["ctx"]>;
+		load: LoadContext<PathParams<"/both/passed/target">, Levels["both/passed/target.page"]["ctx"], {}, Services>;
 		head: HeadOf<Levels["both/passed/target.page"]["props"], PathParams<"/both/passed/target">>;
 	};
 	"both/passed/thing/[id].page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/both/passed/thing/{id}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/both/passed/thing/{id}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p16.load>;
-		load: LoadContext<PathParams<"/both/passed/thing/{id}">, Levels["both/passed/thing/[id].page"]["ctx"]>;
+		load: LoadContext<PathParams<"/both/passed/thing/{id}">, Levels["both/passed/thing/[id].page"]["ctx"], {}, Services>;
 		head: HeadOf<Levels["both/passed/thing/[id].page"]["props"], PathParams<"/both/passed/thing/{id}">>;
 	};
 	"both/passed/[...other].page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/both/passed{+other}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/both/passed{+other}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p17.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/both/passed{+other}">, Levels["both/passed/[...other].page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/both/passed{+other}">, Levels["both/passed/[...other].page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["both/passed/[...other].page"]["props"], PathParams<"/both/passed{+other}">>;
 	};
 	"both/plain.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/both/plain"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/both/plain"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p18.load>;
-		load: LoadContext<PathParams<"/both/plain">, Levels["both/plain.page"]["ctx"]>;
+		load: LoadContext<PathParams<"/both/plain">, Levels["both/plain.page"]["ctx"], {}, Services>;
 		head: HeadOf<Levels["both/plain.page"]["props"], PathParams<"/both/plain">>;
 	};
 	"both/said/client.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/both/said/client"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/both/said/client"> };
 		props: Levels["both/said/layout"]["props"] & ({} | DataOf<typeof p19.clientLoad>);
-		clientLoad: ClientLoadContext<PathParams<"/both/said/client">, {}, {}>;
+		clientLoad: ClientLoadContext<PathParams<"/both/said/client">, {}, {}, ClientServices>;
 		head: HeadOf<Levels["both/said/client.page"]["props"], PathParams<"/both/said/client">>;
 	};
 	"both/said/fixed.page": {
@@ -601,14 +627,14 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/both/said/load"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/both/said/load"> };
 		props: Levels["both/said/layout"]["props"] & DataOf<typeof p21.load>;
-		load: LoadContext<PathParams<"/both/said/load">, Levels["both/said/load.page"]["ctx"]>;
+		load: LoadContext<PathParams<"/both/said/load">, Levels["both/said/load.page"]["ctx"], {}, Services>;
 		head: HeadOf<Levels["both/said/load.page"]["props"], PathParams<"/both/said/load">>;
 	};
 	"both/shelf/[shelf].page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/both/shelf/{shelf}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/both/shelf/{shelf}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p22.load>;
-		load: LoadContext<PathParams<"/both/shelf/{shelf}">, Levels["both/shelf/[shelf].page"]["ctx"]>;
+		load: LoadContext<PathParams<"/both/shelf/{shelf}">, Levels["both/shelf/[shelf].page"]["ctx"], {}, Services>;
 		head: HeadOf<Levels["both/shelf/[shelf].page"]["props"], PathParams<"/both/shelf/{shelf}">>;
 	};
 	"client/(client).page": {
@@ -621,14 +647,14 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/client/both"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/client/both"> };
 		props: Levels["client/layout"]["props"] & DataOf<typeof p24.load>;
-		load: LoadContext<PathParams<"/client/both">, Levels["client/both.page"]["ctx"]>;
+		load: LoadContext<PathParams<"/client/both">, Levels["client/both.page"]["ctx"], {}, Services>;
 		head: HeadOf<Levels["client/both.page"]["props"], PathParams<"/client/both">>;
 	};
 	"client/data.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/client/data"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/client/data"> };
 		props: Levels["client/layout"]["props"] & DataOf<typeof p25.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/client/data">, Levels["client/data.page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/client/data">, Levels["client/data.page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["client/data.page"]["props"], PathParams<"/client/data">>;
 	};
 	"client/form.page": {
@@ -641,43 +667,43 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/client/loaded"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/client/loaded"> };
 		props: Levels["client/layout"]["props"] & DataOf<typeof p27.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/client/loaded">, Levels["client/loaded/(loaded).page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/client/loaded">, Levels["client/loaded/(loaded).page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["client/loaded/(loaded).page"]["props"], PathParams<"/client/loaded">>;
 	};
 	"client/loaded/both.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/client/loaded/both"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/client/loaded/both"> };
 		props: Levels["client/layout"]["props"] & DataOf<typeof p28.load>;
-		load: LoadContext<PathParams<"/client/loaded/both">, Levels["client/loaded/both.page"]["ctx"]>;
+		load: LoadContext<PathParams<"/client/loaded/both">, Levels["client/loaded/both.page"]["ctx"], {}, Services>;
 		head: HeadOf<Levels["client/loaded/both.page"]["props"], PathParams<"/client/loaded/both">>;
 	};
 	"client/loaded/markup.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/client/loaded/markup"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/client/loaded/markup"> };
 		props: Levels["client/layout"]["props"] & DataOf<typeof p29.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/client/loaded/markup">, Levels["client/loaded/markup.page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/client/loaded/markup">, Levels["client/loaded/markup.page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["client/loaded/markup.page"]["props"], PathParams<"/client/loaded/markup">>;
 	};
 	"client/loaded/stored.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/client/loaded/stored"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/client/loaded/stored"> };
 		props: Levels["client/layout"]["props"] & DataOf<typeof p30.clientLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/client/loaded/stored">, Levels["client/loaded/stored.page"]["ctx"], {}>;
-		clientLoad: ClientLoadContext<PathParams<"/client/loaded/stored">, DataOf<typeof p30.serverLoad>, {}>;
+		serverLoad: ServerLoadContext<PathParams<"/client/loaded/stored">, Levels["client/loaded/stored.page"]["ctx"], {}, ServerServices>;
+		clientLoad: ClientLoadContext<PathParams<"/client/loaded/stored">, DataOf<typeof p30.serverLoad>, {}, ClientServices>;
 		head: HeadOf<Levels["client/loaded/stored.page"]["props"], PathParams<"/client/loaded/stored">>;
 	};
 	"client/stored.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/client/stored"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/client/stored"> };
 		props: Levels["client/layout"]["props"] & DataOf<typeof p31.clientLoad>;
-		clientLoad: ClientLoadContext<PathParams<"/client/stored">, {}, {}>;
+		clientLoad: ClientLoadContext<PathParams<"/client/stored">, {}, {}, ClientServices>;
 		head: HeadOf<Levels["client/stored.page"]["props"], PathParams<"/client/stored">>;
 	};
 	"conditional/(member)/(home).page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/conditional"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/conditional"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p32.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/conditional">, Levels["conditional/(member)/(home).page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/conditional">, Levels["conditional/(member)/(home).page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["conditional/(member)/(home).page"]["props"], PathParams<"/conditional">>;
 	};
 	"conditional/(visitor)/(home).page": {
@@ -690,7 +716,7 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/conditional/back"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/conditional/back"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p34.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/conditional/back">, Levels["conditional/(member)/back.page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/conditional/back">, Levels["conditional/(member)/back.page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["conditional/(member)/back.page"]["props"], PathParams<"/conditional/back">>;
 	};
 	"conditional/(visitor)/back.page": {
@@ -703,7 +729,7 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/conditional/shell"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/conditional/shell"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p36.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/conditional/shell">, Levels["conditional/(member)/shell.page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/conditional/shell">, Levels["conditional/(member)/shell.page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["conditional/(member)/shell.page"]["props"], PathParams<"/conditional/shell">>;
 	};
 	"conditional/(visitor)/shell.page": {
@@ -716,7 +742,7 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/csp"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/csp"> };
 		props: Levels["csp/layout"]["props"] & DataOf<typeof p38.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/csp">, Levels["csp/(csp).page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/csp">, Levels["csp/(csp).page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["csp/(csp).page"]["props"], PathParams<"/csp">>;
 	};
 	"csp/client.page": {
@@ -741,14 +767,14 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/custom"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/custom"> };
 		props: Levels["src/custom-routes/custom-layout-inner"]["props"] & DataOf<typeof p42.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/custom">, Levels["src/custom-routes/custom-page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/custom">, Levels["src/custom-routes/custom-page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["src/custom-routes/custom-page"]["props"], PathParams<"/custom">>;
 	};
 	"error/(error).page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/error"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/error"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p43.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/error">, Levels["error/(error).page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/error">, Levels["error/(error).page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["error/(error).page"]["props"], PathParams<"/error">>;
 	};
 	"error/intro.page": {
@@ -767,7 +793,7 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/error/server-render"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/error/server-render"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p46.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/error/server-render">, Levels["error/server-render.page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/error/server-render">, Levels["error/server-render.page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["error/server-render.page"]["props"], PathParams<"/error/server-render">>;
 	};
 	"form/(form).page": {
@@ -780,7 +806,7 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/form/listed"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/form/listed"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p48.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/form/listed">, Levels["form/listed.page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/form/listed">, Levels["form/listed.page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["form/listed.page"]["props"], PathParams<"/form/listed">>;
 	};
 	"given/(given).page": {
@@ -793,14 +819,14 @@ export interface Levels {
 		outside: CtxOf<typeof cl11> & { params: PathParams<"/given/{org}"> };
 		ctx: CtxOf<typeof cl11> & { params: PathParams<"/given/{org}"> };
 		props: Levels["given/[org]/layout"]["props"] & DataOf<typeof p50.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/given/{org}">, Levels["given/[org]/(org).page"]["ctx"], DataOf<typeof l10.serverBeforeLoad> & DataOf<typeof l11.serverBeforeLoad>>;
+		serverLoad: ServerLoadContext<PathParams<"/given/{org}">, Levels["given/[org]/(org).page"]["ctx"], DataOf<typeof l10.serverBeforeLoad> & DataOf<typeof l11.serverBeforeLoad>, ServerServices>;
 		head: HeadOf<Levels["given/[org]/(org).page"]["props"], PathParams<"/given/{org}">>;
 	};
 	"guard/(guard).page": {
 		outside: CtxOf<typeof cl12> & { params: PathParams<"/guard"> };
 		ctx: CtxOf<typeof cl12> & { params: PathParams<"/guard"> };
 		props: Levels["guard/layout"]["props"] & DataOf<typeof p51.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/guard">, Levels["guard/(guard).page"]["ctx"], DataOf<typeof l12.serverBeforeLoad>>;
+		serverLoad: ServerLoadContext<PathParams<"/guard">, Levels["guard/(guard).page"]["ctx"], DataOf<typeof l12.serverBeforeLoad>, ServerServices>;
 		head: HeadOf<Levels["guard/(guard).page"]["props"], PathParams<"/guard">>;
 	};
 	"guard-links.page": {
@@ -825,7 +851,7 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/guarded-catch-all{+path}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/guarded-catch-all{+path}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p55.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/guarded-catch-all{+path}">, Levels["guarded-catch-all/[...path].page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/guarded-catch-all{+path}">, Levels["guarded-catch-all/[...path].page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["guarded-catch-all/[...path].page"]["props"], PathParams<"/guarded-catch-all{+path}">>;
 	};
 	"hash-anchor/(hash-anchor).page": {
@@ -850,28 +876,28 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/markup"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/markup"> };
 		props: Levels["markup/layout"]["props"] & DataOf<typeof p59.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/markup">, Levels["markup/(markup).page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/markup">, Levels["markup/(markup).page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["markup/(markup).page"]["props"], PathParams<"/markup">>;
 	};
 	"markup/broken.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/markup/broken"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/markup/broken"> };
 		props: Levels["markup/layout"]["props"] & DataOf<typeof p60.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/markup/broken">, Levels["markup/broken.page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/markup/broken">, Levels["markup/broken.page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["markup/broken.page"]["props"], PathParams<"/markup/broken">>;
 	};
 	"markup/other.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/markup/other"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/markup/other"> };
 		props: Levels["markup/layout"]["props"] & DataOf<typeof p61.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/markup/other">, Levels["markup/other.page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/markup/other">, Levels["markup/other.page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["markup/other.page"]["props"], PathParams<"/markup/other">>;
 	};
 	"markup/slow.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/markup/slow"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/markup/slow"> };
 		props: Levels["markup/layout"]["props"] & DataOf<typeof p62.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/markup/slow">, Levels["markup/slow.page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/markup/slow">, Levels["markup/slow.page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["markup/slow.page"]["props"], PathParams<"/markup/slow">>;
 	};
 	"mutate/(mutate).page": {
@@ -902,7 +928,7 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/nav/a"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/nav/a"> };
 		props: Levels["nav/layout"]["props"] & DataOf<typeof p67.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/nav/a">, Levels["nav/a.page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/nav/a">, Levels["nav/a.page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["nav/a.page"]["props"], PathParams<"/nav/a">>;
 	};
 	"nav/b.page": {
@@ -945,77 +971,77 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/page-params/dashed/{param}/end"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/page-params/dashed/{param}/end"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p74.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/page-params/dashed/{param}/end">, Levels["page-params/dashed--[param]--end.page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/page-params/dashed/{param}/end">, Levels["page-params/dashed--[param]--end.page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["page-params/dashed--[param]--end.page"]["props"], PathParams<"/page-params/dashed/{param}/end">>;
 	};
 	"page-params/spread/[...rest].page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/page-params/spread{+rest}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/page-params/spread{+rest}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p75.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/page-params/spread{+rest}">, Levels["page-params/spread/[...rest].page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/page-params/spread{+rest}">, Levels["page-params/spread/[...rest].page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["page-params/spread/[...rest].page"]["props"], PathParams<"/page-params/spread{+rest}">>;
 	};
 	"page-params/[param].page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/page-params/{param}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/page-params/{param}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p76.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/page-params/{param}">, Levels["page-params/[param].page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/page-params/{param}">, Levels["page-params/[param].page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["page-params/[param].page"]["props"], PathParams<"/page-params/{param}">>;
 	};
 	"plugin/(plugin).page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/plugin"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/plugin"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p77.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/plugin">, Levels["plugin/(plugin).page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/plugin">, Levels["plugin/(plugin).page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["plugin/(plugin).page"]["props"], PathParams<"/plugin">>;
 	};
 	"plugin/begun.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/plugin/begun"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/plugin/begun"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p78.load>;
-		load: LoadContext<PathParams<"/plugin/begun">, Levels["plugin/begun.page"]["ctx"]>;
+		load: LoadContext<PathParams<"/plugin/begun">, Levels["plugin/begun.page"]["ctx"], {}, Services>;
 		head: HeadOf<Levels["plugin/begun.page"]["props"], PathParams<"/plugin/begun">>;
 	};
 	"plugin/both.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/plugin/both"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/plugin/both"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p79.load>;
-		load: LoadContext<PathParams<"/plugin/both">, Levels["plugin/both.page"]["ctx"]>;
+		load: LoadContext<PathParams<"/plugin/both">, Levels["plugin/both.page"]["ctx"], {}, Services>;
 		head: HeadOf<Levels["plugin/both.page"]["props"], PathParams<"/plugin/both">>;
 	};
 	"plugin/called/[word].page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/plugin/called/{word}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/plugin/called/{word}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p80.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/plugin/called/{word}">, Levels["plugin/called/[word].page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/plugin/called/{word}">, Levels["plugin/called/[word].page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["plugin/called/[word].page"]["props"], PathParams<"/plugin/called/{word}">>;
 	};
 	"plugin/plain.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/plugin/plain"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/plugin/plain"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p81.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/plugin/plain">, Levels["plugin/plain.page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/plugin/plain">, Levels["plugin/plain.page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["plugin/plain.page"]["props"], PathParams<"/plugin/plain">>;
 	};
 	"plugin/streamed.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/plugin/streamed"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/plugin/streamed"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p82.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/plugin/streamed">, Levels["plugin/streamed.page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/plugin/streamed">, Levels["plugin/streamed.page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["plugin/streamed.page"]["props"], PathParams<"/plugin/streamed">>;
 	};
 	"prerendered/(prerendered).page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/prerendered"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/prerendered"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p83.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/prerendered">, Levels["prerendered/(prerendered).page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/prerendered">, Levels["prerendered/(prerendered).page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["prerendered/(prerendered).page"]["props"], PathParams<"/prerendered">>;
 	};
 	"query/(query).page": {
 		outside: CtxOf<typeof hl17> & { params: PathParams<"/query"> };
 		ctx: CtxOf<typeof hl17> & { params: PathParams<"/query"> };
 		props: Levels["query/layout"]["props"] & DataOf<typeof p84.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/query">, Levels["query/(query).page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/query">, Levels["query/(query).page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["query/(query).page"]["props"], PathParams<"/query">>;
 	};
 	"query/client.page": {
@@ -1028,7 +1054,7 @@ export interface Levels {
 		outside: CtxOf<typeof hl17> & { params: PathParams<"/query/dehydrated"> };
 		ctx: CtxOf<typeof hl17> & { params: PathParams<"/query/dehydrated"> };
 		props: Levels["query/layout"]["props"] & DataOf<typeof p86.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/query/dehydrated">, Levels["query/dehydrated.page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/query/dehydrated">, Levels["query/dehydrated.page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["query/dehydrated.page"]["props"], PathParams<"/query/dehydrated">>;
 	};
 	"redirect/links.page": {
@@ -1041,7 +1067,7 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/redirect/shallow"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/redirect/shallow"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p88.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/redirect/shallow">, Levels["redirect/shallow.page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/redirect/shallow">, Levels["redirect/shallow.page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["redirect/shallow.page"]["props"], PathParams<"/redirect/shallow">>;
 	};
 	"redirect/target.page": {
@@ -1054,14 +1080,14 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/refetch"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/refetch"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p90.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/refetch">, Levels["refetch/(refetch).page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/refetch">, Levels["refetch/(refetch).page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["refetch/(refetch).page"]["props"], PathParams<"/refetch">>;
 	};
 	"request-context/(request-context).page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/request-context"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/request-context"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p91.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/request-context">, Levels["request-context/(request-context).page"]["ctx"], {}>;
+		serverLoad: ServerLoadContext<PathParams<"/request-context">, Levels["request-context/(request-context).page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["request-context/(request-context).page"]["props"], PathParams<"/request-context">>;
 	};
 	"request-context/elsewhere.page": {
@@ -1070,56 +1096,77 @@ export interface Levels {
 		props: Levels["layout"]["props"];
 		head: HeadOf<Levels["request-context/elsewhere.page"]["props"], PathParams<"/request-context/elsewhere">>;
 	};
+	"services/(services).page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/services"> };
+		ctx: CtxOf<typeof base> & { params: PathParams<"/services"> };
+		props: Levels["layout"]["props"];
+		head: HeadOf<Levels["services/(services).page"]["props"], PathParams<"/services">>;
+	};
+	"services/kinds/(kinds).page": {
+		outside: CtxOf<typeof cl18> & { params: PathParams<"/services/kinds"> };
+		ctx: CtxOf<typeof cl18> & { params: PathParams<"/services/kinds"> };
+		props: Levels["services/kinds/layout"]["props"] & (DataOf<typeof p94.serverLoad> | DataOf<typeof p94.clientLoad>);
+		serverLoad: ServerLoadContext<PathParams<"/services/kinds">, Levels["services/kinds/(kinds).page"]["ctx"], DataOf<typeof l18.serverBeforeLoad>, ServerServices>;
+		clientLoad: ClientLoadContext<PathParams<"/services/kinds">, DataOf<typeof p94.serverLoad>, DataOf<typeof l18.clientBeforeLoad>, ClientServices>;
+		head: HeadOf<Levels["services/kinds/(kinds).page"]["props"], PathParams<"/services/kinds">>;
+	};
+	"services/loaded.page": {
+		outside: CtxOf<typeof base> & { params: PathParams<"/services/loaded"> };
+		ctx: CtxOf<typeof base> & { params: PathParams<"/services/loaded"> };
+		props: Levels["layout"]["props"] & DataOf<typeof p95.load>;
+		load: LoadContext<PathParams<"/services/loaded">, Levels["services/loaded.page"]["ctx"], {}, Services>;
+		head: HeadOf<Levels["services/loaded.page"]["props"], PathParams<"/services/loaded">>;
+	};
 	"session/(session).page": {
-		outside: CtxOf<typeof cl18> & { params: PathParams<"/session"> };
-		ctx: CtxOf<typeof cl18> & { params: PathParams<"/session"> };
-		props: Levels["session/layout"]["props"] & DataOf<typeof p93.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/session">, Levels["session/(session).page"]["ctx"], DataOf<typeof l18.serverBeforeLoad>>;
+		outside: CtxOf<typeof cl19> & { params: PathParams<"/session"> };
+		ctx: CtxOf<typeof cl19> & { params: PathParams<"/session"> };
+		props: Levels["session/layout"]["props"] & DataOf<typeof p96.serverLoad>;
+		serverLoad: ServerLoadContext<PathParams<"/session">, Levels["session/(session).page"]["ctx"], DataOf<typeof l19.serverBeforeLoad>, ServerServices>;
 		head: HeadOf<Levels["session/(session).page"]["props"], PathParams<"/session">>;
 	};
 	"sides/(sides).page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/sides"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/sides"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p94.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/sides">, Levels["sides/(sides).page"]["ctx"], {}>;
+		props: Levels["layout"]["props"] & DataOf<typeof p97.serverLoad>;
+		serverLoad: ServerLoadContext<PathParams<"/sides">, Levels["sides/(sides).page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["sides/(sides).page"]["props"], PathParams<"/sides">>;
 	};
 	"status/(status).page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/status"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/status"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p95.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/status">, Levels["status/(status).page"]["ctx"], {}>;
+		props: Levels["layout"]["props"] & DataOf<typeof p98.serverLoad>;
+		serverLoad: ServerLoadContext<PathParams<"/status">, Levels["status/(status).page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["status/(status).page"]["props"], PathParams<"/status">>;
 	};
 	"stored/(stored).page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/stored"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/stored"> };
-		props: Levels["stored/layout"]["props"] & (DataOf<typeof p96.serverLoad> | DataOf<typeof p96.clientLoad>);
-		serverLoad: ServerLoadContext<PathParams<"/stored">, Levels["stored/(stored).page"]["ctx"], {}>;
-		clientLoad: ClientLoadContext<PathParams<"/stored">, DataOf<typeof p96.serverLoad>, DataOf<typeof l19.clientBeforeLoad>>;
+		props: Levels["stored/layout"]["props"] & (DataOf<typeof p99.serverLoad> | DataOf<typeof p99.clientLoad>);
+		serverLoad: ServerLoadContext<PathParams<"/stored">, Levels["stored/(stored).page"]["ctx"], {}, ServerServices>;
+		clientLoad: ClientLoadContext<PathParams<"/stored">, DataOf<typeof p99.serverLoad>, DataOf<typeof l20.clientBeforeLoad>, ClientServices>;
 		head: HeadOf<Levels["stored/(stored).page"]["props"], PathParams<"/stored">>;
 	};
 	"stored/cached.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/stored/cached"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/stored/cached"> };
-		props: Levels["stored/layout"]["props"] & (DataOf<typeof p97.serverLoad> | DataOf<typeof p97.clientLoad>);
-		serverLoad: ServerLoadContext<PathParams<"/stored/cached">, Levels["stored/cached.page"]["ctx"], {}>;
-		clientLoad: ClientLoadContext<PathParams<"/stored/cached">, DataOf<typeof p97.serverLoad>, DataOf<typeof l19.clientBeforeLoad>>;
+		props: Levels["stored/layout"]["props"] & (DataOf<typeof p100.serverLoad> | DataOf<typeof p100.clientLoad>);
+		serverLoad: ServerLoadContext<PathParams<"/stored/cached">, Levels["stored/cached.page"]["ctx"], {}, ServerServices>;
+		clientLoad: ClientLoadContext<PathParams<"/stored/cached">, DataOf<typeof p100.serverLoad>, DataOf<typeof l20.clientBeforeLoad>, ClientServices>;
 		head: HeadOf<Levels["stored/cached.page"]["props"], PathParams<"/stored/cached">>;
 	};
 	"stored/plain.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/stored/plain"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/stored/plain"> };
-		props: Levels["stored/layout"]["props"] & DataOf<typeof p98.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/stored/plain">, Levels["stored/plain.page"]["ctx"], {}>;
+		props: Levels["stored/layout"]["props"] & DataOf<typeof p101.serverLoad>;
+		serverLoad: ServerLoadContext<PathParams<"/stored/plain">, Levels["stored/plain.page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["stored/plain.page"]["props"], PathParams<"/stored/plain">>;
 	};
 	"stored/same.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/stored/same"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/stored/same"> };
-		props: Levels["stored/layout"]["props"] & (DataOf<typeof p99.serverLoad> | DataOf<typeof p99.clientLoad>);
-		serverLoad: ServerLoadContext<PathParams<"/stored/same">, Levels["stored/same.page"]["ctx"], {}>;
-		clientLoad: ClientLoadContext<PathParams<"/stored/same">, DataOf<typeof p99.serverLoad>, DataOf<typeof l19.clientBeforeLoad>>;
+		props: Levels["stored/layout"]["props"] & (DataOf<typeof p102.serverLoad> | DataOf<typeof p102.clientLoad>);
+		serverLoad: ServerLoadContext<PathParams<"/stored/same">, Levels["stored/same.page"]["ctx"], {}, ServerServices>;
+		clientLoad: ClientLoadContext<PathParams<"/stored/same">, DataOf<typeof p102.serverLoad>, DataOf<typeof l20.clientBeforeLoad>, ClientServices>;
 		head: HeadOf<Levels["stored/same.page"]["props"], PathParams<"/stored/same">>;
 	};
 	"stream/(stream).page": {
@@ -1143,15 +1190,15 @@ export interface Levels {
 	"stream/slow.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/stream/slow"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/stream/slow"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p103.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/stream/slow">, Levels["stream/slow.page"]["ctx"], {}>;
+		props: Levels["layout"]["props"] & DataOf<typeof p106.serverLoad>;
+		serverLoad: ServerLoadContext<PathParams<"/stream/slow">, Levels["stream/slow.page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["stream/slow.page"]["props"], PathParams<"/stream/slow">>;
 	};
 	"stream/whole.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/stream/whole"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/stream/whole"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p104.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"/stream/whole">, Levels["stream/whole.page"]["ctx"], {}>;
+		props: Levels["layout"]["props"] & DataOf<typeof p107.serverLoad>;
+		serverLoad: ServerLoadContext<PathParams<"/stream/whole">, Levels["stream/whole.page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["stream/whole.page"]["props"], PathParams<"/stream/whole">>;
 	};
 	"theme/(theme).page": {
@@ -1193,11 +1240,24 @@ export interface Levels {
 	"[...notFound].page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"{+notFound}"> };
-		props: Levels["layout"]["props"] & DataOf<typeof p111.serverLoad>;
-		serverLoad: ServerLoadContext<PathParams<"{+notFound}">, Levels["[...notFound].page"]["ctx"], {}>;
+		props: Levels["layout"]["props"] & DataOf<typeof p114.serverLoad>;
+		serverLoad: ServerLoadContext<PathParams<"{+notFound}">, Levels["[...notFound].page"]["ctx"], {}, ServerServices>;
 		head: HeadOf<Levels["[...notFound].page"]["props"], PathParams<"{+notFound}">>;
 	};
 }
+
+/** The services of a request, which the server's functions have. */
+export type ServerServices = MergedServices<[ReturnType<typeof services0>, ReturnType<typeof services1>]>;
+
+/** The browser's services, which the browser's functions have. */
+export type ClientServices = MergedServices<[ReturnType<typeof clientServices0>, ReturnType<typeof clientServices1>]>;
+
+/**
+ * The services of a `load`, a `beforeLoad`, and a component
+ * (`useServices<Services>()`), which run on both sides: those that both
+ * sides have, by their names.
+ */
+export type Services = SharedServices<ServerServices, ClientServices>;
 
 /**
  * The pattern of each page's route. `usePattern<Pattern>()` returns the
@@ -1294,6 +1354,9 @@ export type Pattern =
 	| "/refetch"
 	| "/request-context"
 	| "/request-context/elsewhere"
+	| "/services"
+	| "/services/kinds"
+	| "/services/loaded"
 	| "/session"
 	| "/sides"
 	| "/status"
@@ -1370,6 +1433,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap0],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1384,6 +1448,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1397,6 +1462,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap2],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1411,6 +1477,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1425,6 +1492,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1439,6 +1507,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1453,6 +1522,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1467,6 +1537,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1481,6 +1552,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1495,6 +1567,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1508,6 +1581,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, al2, ap10],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1522,6 +1596,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1536,6 +1611,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1549,6 +1625,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, al3, ap13],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1562,6 +1639,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, al4, ap14],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1576,6 +1654,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1590,6 +1669,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1603,6 +1683,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap17],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1617,6 +1698,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1631,6 +1713,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1645,6 +1728,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1659,6 +1743,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1673,6 +1758,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1687,6 +1773,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			mode: "client",
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1701,6 +1788,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			mode: "client",
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1714,6 +1802,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, al6, ap25],
 			mode: "client",
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1728,6 +1817,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			mode: "client",
 			forms: f1,
+			services,
 		}),
 	)
 	.use(
@@ -1742,6 +1832,7 @@ export const pages = plugin<Outside>()
 			mode: "client",
 			load: true,
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1757,6 +1848,7 @@ export const pages = plugin<Outside>()
 			mode: "client",
 			load: true,
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1771,6 +1863,7 @@ export const pages = plugin<Outside>()
 			mode: "client",
 			load: true,
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1785,6 +1878,7 @@ export const pages = plugin<Outside>()
 			mode: "client",
 			load: true,
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1799,6 +1893,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			mode: "client",
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1812,6 +1907,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap32],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1825,6 +1921,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap33],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1838,6 +1935,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap34],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1851,6 +1949,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap35],
 			mode: "client",
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1864,6 +1963,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap36],
 			mode: "client",
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1877,6 +1977,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap37],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1890,6 +1991,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, al7, ap38],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1904,6 +2006,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			mode: "client",
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1918,6 +2021,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1932,6 +2036,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1944,6 +2049,7 @@ export const pages = plugin<Outside>()
 			chain: base,
 			assets: [entry, al8, al9, ap42],
 			render: [render0],
+			services,
 		}),
 	)
 	.use(
@@ -1957,6 +2063,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap43],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1971,6 +2078,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1985,6 +2093,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -1998,6 +2107,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap46],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2012,6 +2122,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f2,
+			services,
 		}),
 	)
 	.use(
@@ -2025,6 +2136,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap48],
 			render: [render0],
 			forms: f3,
+			services,
 		}),
 	)
 	.use(
@@ -2038,6 +2150,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, al10, ap49],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2051,6 +2164,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, al10, al11, ap50],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2064,6 +2178,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, al12, ap51],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2078,6 +2193,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2091,6 +2207,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, al12, ap53],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2104,6 +2221,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, al12, ap54],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2117,6 +2235,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap55],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2131,6 +2250,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2145,6 +2265,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2159,6 +2280,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2172,6 +2294,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, al14, ap59],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2185,6 +2308,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, al14, ap60],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2198,6 +2322,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, al14, ap61],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2211,6 +2336,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, al14, ap62],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2225,6 +2351,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2239,6 +2366,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2252,6 +2380,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, al15, ap65],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2266,6 +2395,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2279,6 +2409,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, al16, ap67],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2293,6 +2424,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2307,6 +2439,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2321,6 +2454,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2335,6 +2469,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2349,6 +2484,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2363,6 +2499,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2376,6 +2513,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap74],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2389,6 +2527,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap75],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2402,6 +2541,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap76],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2415,6 +2555,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap77],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2429,6 +2570,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2443,6 +2585,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2456,6 +2599,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap80],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2469,6 +2613,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap81],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2482,6 +2627,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap82],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2495,6 +2641,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap83],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2508,6 +2655,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, al17, ap84],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2521,6 +2669,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, al17, ap85],
 			mode: "client",
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2534,6 +2683,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, al17, ap86],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2548,6 +2698,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2561,6 +2712,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap88],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2575,6 +2727,7 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2588,6 +2741,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap90],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2601,6 +2755,7 @@ export const pages = plugin<Outside>()
 			assets: [entry, al0, ap91],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2615,263 +2770,327 @@ export const pages = plugin<Outside>()
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
+		}),
+	)
+	.use(
+		page({
+			pattern: "/services",
+			id: 93,
+			renderer: r0,
+			layouts: [l0],
+			page: () => import("./routes/services/(services).page.tsx"),
+			chain: base,
+			assets: [entry, al0, ap93],
+			data: false,
+			render: [render0],
+			forms: f0,
+			services,
+		}),
+	)
+	.use(
+		page({
+			pattern: "/services/kinds",
+			id: 94,
+			renderer: r0,
+			layouts: [l0, l18],
+			page: () => import("./routes/services/kinds/(kinds).page.tsx"),
+			chain: cl18,
+			assets: [entry, al0, al18, ap94],
+			render: [render0],
+			forms: f0,
+			services,
+		}),
+	)
+	.use(
+		page({
+			pattern: "/services/loaded",
+			id: 95,
+			renderer: r0,
+			layouts: [l0],
+			page: () => import("./routes/services/loaded.page.tsx"),
+			chain: base,
+			assets: [entry, al0, ap95],
+			data: false,
+			render: [render0],
+			forms: f0,
+			services,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/session",
-			id: 93,
+			id: 96,
 			renderer: r0,
-			layouts: [l0, l18],
+			layouts: [l0, l19],
 			page: () => import("./routes/session/(session).page.tsx"),
-			chain: cl18,
-			assets: [entry, al0, al18, ap93],
+			chain: cl19,
+			assets: [entry, al0, al19, ap96],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/sides",
-			id: 94,
+			id: 97,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/sides/(sides).page.tsx"),
 			chain: base,
-			assets: [entry, al0, ap94],
+			assets: [entry, al0, ap97],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/status",
-			id: 95,
+			id: 98,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/status/(status).page.tsx"),
 			chain: base,
-			assets: [entry, al0, ap95],
+			assets: [entry, al0, ap98],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/stored",
-			id: 96,
+			id: 99,
 			renderer: r0,
-			layouts: [l0, l19],
+			layouts: [l0, l20],
 			page: () => import("./routes/stored/(stored).page.tsx"),
 			chain: base,
-			assets: [entry, al0, al19, ap96],
+			assets: [entry, al0, al20, ap99],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/stored/cached",
-			id: 97,
+			id: 100,
 			renderer: r0,
-			layouts: [l0, l19],
+			layouts: [l0, l20],
 			page: () => import("./routes/stored/cached.page.tsx"),
 			chain: base,
-			assets: [entry, al0, al19, ap97],
+			assets: [entry, al0, al20, ap100],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/stored/plain",
-			id: 98,
+			id: 101,
 			renderer: r0,
-			layouts: [l0, l19],
+			layouts: [l0, l20],
 			page: () => import("./routes/stored/plain.page.tsx"),
 			chain: base,
-			assets: [entry, al0, al19, ap98],
+			assets: [entry, al0, al20, ap101],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/stored/same",
-			id: 99,
+			id: 102,
 			renderer: r0,
-			layouts: [l0, l19],
+			layouts: [l0, l20],
 			page: () => import("./routes/stored/same.page.tsx"),
 			chain: base,
-			assets: [entry, al0, al19, ap99],
+			assets: [entry, al0, al20, ap102],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/stream",
-			id: 100,
+			id: 103,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/stream/(stream).page.tsx"),
 			chain: base,
-			assets: [entry, al0, ap100],
+			assets: [entry, al0, ap103],
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/stream/broken",
-			id: 101,
+			id: 104,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/stream/broken.page.tsx"),
 			chain: base,
-			assets: [entry, al0, ap101],
+			assets: [entry, al0, ap104],
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/stream/broken-whole",
-			id: 102,
+			id: 105,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/stream/broken-whole.page.tsx"),
 			chain: base,
-			assets: [entry, al0, ap102],
+			assets: [entry, al0, ap105],
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/stream/slow",
-			id: 103,
+			id: 106,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/stream/slow.page.tsx"),
 			chain: base,
-			assets: [entry, al0, ap103],
+			assets: [entry, al0, ap106],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/stream/whole",
-			id: 104,
+			id: 107,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/stream/whole.page.tsx"),
 			chain: base,
-			assets: [entry, al0, ap104],
+			assets: [entry, al0, ap107],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/theme",
-			id: 105,
+			id: 108,
 			renderer: r0,
-			layouts: [l0, l20],
+			layouts: [l0, l21],
 			page: () => import("./routes/theme/(theme).page.tsx"),
 			chain: base,
-			assets: [entry, al0, al20, ap105],
+			assets: [entry, al0, al21, ap108],
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/theme/client",
-			id: 106,
+			id: 109,
 			renderer: r0,
-			layouts: [l0, l20],
+			layouts: [l0, l21],
 			page: () => import("./routes/theme/client.page.tsx"),
 			chain: base,
-			assets: [entry, al0, al20, ap106],
+			assets: [entry, al0, al21, ap109],
 			data: false,
 			mode: "client",
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/theme/loaded",
-			id: 107,
+			id: 110,
 			renderer: r0,
-			layouts: [l0, l20],
+			layouts: [l0, l21],
 			page: () => import("./routes/theme/loaded.page.tsx"),
 			chain: base,
-			assets: [entry, al0, al20, ap107],
+			assets: [entry, al0, al21, ap110],
 			data: false,
 			mode: "client",
 			load: true,
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/theme/other",
-			id: 108,
+			id: 111,
 			renderer: r0,
-			layouts: [l0, l20],
+			layouts: [l0, l21],
 			page: () => import("./routes/theme/other.page.tsx"),
 			chain: base,
-			assets: [entry, al0, al20, ap108],
+			assets: [entry, al0, al21, ap111],
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/title",
-			id: 109,
+			id: 112,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/title.page.tsx"),
 			chain: base,
-			assets: [entry, al0, ap109],
+			assets: [entry, al0, ap112],
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
 		page({
 			pattern: "/use-id",
-			id: 110,
+			id: 113,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/use-id/(use-id).page.tsx"),
 			chain: base,
-			assets: [entry, al0, ap110],
+			assets: [entry, al0, ap113],
 			data: false,
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
 		page({
 			pattern: "{+notFound}",
-			id: 111,
+			id: 114,
 			renderer: r0,
 			layouts: [l0],
 			page: () => import("./routes/[...notFound].page.tsx"),
 			chain: base,
-			assets: [entry, al0, ap111],
+			assets: [entry, al0, ap114],
 			render: [render0],
 			forms: f0,
+			services,
 		}),
 	)
 	.use(
@@ -2890,6 +3109,7 @@ export const pages = plugin<Outside>()
 				// `made` of src/mutations.ts
 				"2cb0b00c52": () => import("./mutations.ts"),
 			},
+			services,
 		}),
 	)
 	.use(
@@ -2908,6 +3128,7 @@ export const pages = plugin<Outside>()
 				// `askLength` of src/routes/sides/word.server.ts
 				"89c77d948e": () => import("./routes/sides/word.server.ts"),
 			},
+			services,
 		}),
 	)
 	.use(
@@ -2918,6 +3139,7 @@ export const pages = plugin<Outside>()
 				// `stock` of src/routes/both/shelf/[shelf].page.tsx
 				"e81b701789": () => import("./routes/both/shelf/[shelf].page.tsx"),
 			},
+			services,
 		}),
 	)
 	.use(
@@ -2928,6 +3150,7 @@ export const pages = plugin<Outside>()
 				// `rename` of src/routes/mutate/[org]/rename.ts
 				"fc238f8dfd": () => import("./routes/mutate/[org]/rename.ts"),
 			},
+			services,
 		}),
 	)
 	.use(
@@ -2938,6 +3161,7 @@ export const pages = plugin<Outside>()
 				// `role` of src/routes/mutate/[org]/role.ts
 				"org-role": () => import("./routes/mutate/[org]/role.ts"),
 			},
+			services,
 		}),
 	)
 	.use(
@@ -2948,6 +3172,7 @@ export const pages = plugin<Outside>()
 				// `where` of src/routes/page-params/spread/[...rest].page.tsx
 				"e0b1a46939": () => import("./routes/page-params/spread/[...rest].page.tsx"),
 			},
+			services,
 		}),
 	)
 	.use(
@@ -2958,6 +3183,7 @@ export const pages = plugin<Outside>()
 				// `echo` of src/routes/plugin/called/[word].page.tsx
 				"60cc0a26ef": () => import("./routes/plugin/called/[word].page.tsx"),
 			},
+			services,
 		}),
 	)
 	.use(
@@ -2970,6 +3196,7 @@ export const pages = plugin<Outside>()
 				// `found` of src/routes/query/notes.ts
 				"b82ef12cfe": () => import("./routes/query/notes.ts"),
 			},
+			services,
 		}),
 	)
 	.use(
@@ -2982,15 +3209,17 @@ export const pages = plugin<Outside>()
 				// `clearNotes` of src/routes/query/notes.ts
 				"4922f45f8a": () => import("./routes/query/notes.ts"),
 			},
+			services,
 		}),
 	)
 	.use(
 		mutations({
 			prefix: "/session",
-			chain: cl18,
+			chain: cl19,
 			load: {
 				// `touch` of src/routes/session/touch.ts
 				"b8d4999110": () => import("./routes/session/touch.ts"),
 			},
+			services,
 		}),
 	);

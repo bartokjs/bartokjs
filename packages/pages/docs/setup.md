@@ -67,12 +67,18 @@ The browser entry starts the pages in the browser:
 ```tsx
 // src/entry.client.tsx
 import { start } from "@bartokjs/pages/client";
-import { find, hooks, renderer, routes } from "./routes.client.gen.ts";
+import {
+  find,
+  hooks,
+  renderer,
+  routes,
+  services,
+} from "./routes.client.gen.ts";
 
-void start({ routes, find, renderer, hooks });
+void start({ routes, find, renderer, hooks, services });
 ```
 
-`hooks` contains the plugins' hooks for the browser. It's an empty array in an app without such a plugin. See [Writing a plugin](writing-a-plugin.md) for what a plugin can add.
+`hooks` contains the plugins' hooks for the browser, and `services` the factories of the browser's [services](services.md). Each is an empty array in an app without any. See [Writing a plugin](writing-a-plugin.md) for what a plugin can add.
 
 `start()` returns a promise of the app's navigation. See [Navigating outside a component](navigating-outside-a-component.md) for what it's used for.
 

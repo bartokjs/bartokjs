@@ -64,7 +64,11 @@ import { ACTION, stillForms, withoutAction, type FormResult } from "./form.ts";
 import { documentMarkups, WHOLE_MARKUP } from "./markup.ts";
 import { stillNavigation } from "./navigation.ts";
 import { headOf, plan, type BoundaryHead, type BoundaryProps } from "./plan.ts";
-import type { ServerRender, ServerRenderHooks } from "./plugin.ts";
+import type {
+	ServerRender,
+	ServerRenderHooks,
+	ServerServicesFactory,
+} from "./plugin.ts";
 import { stillRefetch } from "./refetch.ts";
 import { RefusalResponse } from "./refusal.ts";
 import type { RenderOptions, ServerRenderer } from "./renderer.ts";
@@ -282,7 +286,13 @@ export interface PageOptions<Component = unknown> {
 	 * request's context, before the page is rendered. The component of the
 	 * first one's `wrap` is the outermost.
 	 */
-	render?: readonly ServerRender<any, any>[];
+	render?: readonly ServerRender<any, any, any>[];
+	/**
+	 * The factories of the request's services, the plugins' and then the
+	 * app's. A later one's service replaces an earlier one's of the same
+	 * name.
+	 */
+	services?: readonly ServerServicesFactory[] | undefined;
 }
 
 type Mode = "page" | "data";
@@ -310,6 +320,9 @@ interface Run {
 	// the last of them, which the next before-load has as its own.
 	locals?: object;
 	localsAt?: (object | undefined)[];
+	// The factories of the request's services, of the page or of the
+	// function of the server that the request came to.
+	services?: readonly ServerServicesFactory[] | undefined;
 }
 
 const HANDLER = -1;
@@ -415,6 +428,7 @@ export interface ServerLoadContext<
 	Params = Readonly<Record<string, string>>,
 	Ctx = unknown,
 	Locals = object,
+	Services = object,
 > {
 	/**
 	 * The request's context, as the hooks of the level and of the layouts
@@ -441,6 +455,12 @@ export interface ServerLoadContext<
 	 */
 	fetch: PageFetch;
 	/**
+	 * The request's services, by their names: what the factories of
+	 * `serverServices` returned. They are created when this is first read
+	 * for the request.
+	 */
+	services: Services;
+	/**
 	 * Values that the `serverBeforeLoad`s returned: the level's own, and
 	 * those of the layouts outside it.
 	 */
@@ -462,6 +482,7 @@ export interface ServerBeforeLoadContext<
 	Params = Readonly<Record<string, string>>,
 	Ctx = unknown,
 	Locals = object,
+	Services = object,
 > {
 	/** The request's context, as the layout's hooks left it. */
 	ctx: Ctx;
@@ -485,6 +506,12 @@ export interface ServerBeforeLoadContext<
 	 * resolved against `url`. The typed client accepts it as its `fetch`.
 	 */
 	fetch: PageFetch;
+	/**
+	 * The request's services, by their names: what the factories of
+	 * `serverServices` returned. They are created when this is first read
+	 * for the request.
+	 */
+	services: Services;
 	/** Values that the `serverBeforeLoad`s of the outer layouts returned. */
 	locals: Locals;
 }
@@ -509,8 +536,32 @@ function argument(ctx: any, href: () => string, locals: object) {
 		get fetch() {
 			return (send ??= fetchOf(ctx, href));
 		},
+		get services() {
+			return servicesOf(ctx);
+		},
 		locals,
 	} satisfies ServerLoadContext;
+}
+
+// The services of a request: what the factories return, the plugins' and
+// then the app's, made when the first of them is read and kept for the
+// request, and not for a run of it, so that the page which answers after
+// another declined has the same ones. A request that the app sent into
+// itself is another request, with services of its own.
+const made = new WeakMap<object, object>();
+
+function servicesOf(ctx: any): object {
+	const { request } = ctx;
+	let services = made.get(request);
+	if (!services) {
+		services = {};
+		for (const create of runs.get(request)?.services ?? []) {
+			Object.assign(services, create(ctx));
+		}
+		made.set(request, services);
+	}
+
+	return services;
 }
 
 // The `fetch` of a load or a before-load on the server: the app's own, for
@@ -614,7 +665,12 @@ export function page<Component>(
 	const front = (
 		mode: Mode,
 		begin: (ctx: any) => unknown = (ctx) => {
-			runs.set(ctx.request, { mode, level: 0, ctx });
+			runs.set(ctx.request, {
+				mode,
+				level: 0,
+				ctx,
+				services: options.services,
+			});
 		},
 	) =>
 		chain()
@@ -646,6 +702,7 @@ export function page<Component>(
 				ctx,
 				forms: forms!,
 				due: levelOf(forms!, actionOfRequest(ctx)),
+				services: options.services,
 			};
 			runs.set(ctx.request, run);
 			// Behind no layout at all: before the outermost level's hooks.
@@ -832,6 +889,11 @@ export interface CallsOptions {
 	chain?: unknown;
 	/** Functions that import each server function's module, by its name. */
 	load: Readonly<Record<string, () => Promise<unknown>>>;
+	/**
+	 * The factories of the request's services, for the before-load
+	 * functions of those layouts.
+	 */
+	services?: readonly ServerServicesFactory[] | undefined;
 }
 
 /**
@@ -870,7 +932,12 @@ function callRoutes(
 			.onError((error, ctx) => callFailed(error, ctx))
 			.afterHandler((response, ctx) => callReturned(response, ctx))
 			.beforeHandler(((ctx: any) => {
-				runs.set(ctx.request, { mode: "call", level: 0, ctx });
+				runs.set(ctx.request, {
+					mode: "call",
+					level: 0,
+					ctx,
+					services: options.services,
+				});
 			}) as (ctx: any) => any);
 
 	// In the place of the parameters of the function's own path, before
@@ -1453,7 +1520,12 @@ async function respond(
 		if (!hooks) {
 			hooks = [];
 			for (const render of options.render ?? []) {
-				const given = await render(ctx, { nonce });
+				const given = await render(ctx, {
+					nonce,
+					get services() {
+						return servicesOf(ctx);
+					},
+				});
 				if (given) hooks.push(given);
 			}
 		}
@@ -1474,6 +1546,10 @@ async function respond(
 					rendered: renderedUrlOf(payload, href),
 					markups: marks!.markups,
 					context: ctx,
+					// Made when a component reads them, and not before.
+					get services() {
+						return servicesOf(ctx);
+					},
 				},
 				how,
 				{

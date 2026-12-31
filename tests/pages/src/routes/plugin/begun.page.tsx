@@ -1,6 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Suspense } from "react";
-import { client as browsers } from "../../plugins/queries/browser.ts";
 import type { Levels } from "../../routes.react.gen.ts";
 import { told } from "../both/told.ts";
 
@@ -13,7 +12,7 @@ export const head: Level["head"] = { title: "A load that begins a query" };
 // waits for it. On the server the plugin sends the query with that part,
 // and in the browser the part shows what it waits with until then.
 export function load(c: Level["load"]) {
-	const client = c.ctx ? c.ctx.queries : browsers;
+	const client = c.services.queries;
 	// What it fails with is the query's, for the part that reads it.
 	void client
 		.query({

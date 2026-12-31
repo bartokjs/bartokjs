@@ -34,7 +34,7 @@ import {
 import type { BeforeLoadContext, LoadContext } from "./client.ts";
 import type { NamedFailure, PagePayload } from "./payload.ts";
 import { refusal, RefusalResponse } from "./refusal.ts";
-import type { Component } from "@bartokjs/preact";
+import { useServices, type Component } from "@bartokjs/preact";
 import { renderer } from "@bartokjs/preact/server";
 import type { ServerRender } from "./plugin.ts";
 import type { RenderOptions, ServerRenderer } from "./renderer.ts";
@@ -350,6 +350,7 @@ describe("what a load and a before-load of the server are given", () => {
 				"url",
 				"signal",
 				"fetch",
+				"services",
 				"locals",
 			]);
 			expect(c!.params, name).toEqual({ org: "acme" });
@@ -552,6 +553,164 @@ describe("what a load and a before-load of the server are given", () => {
 		await ask("/orgs/acme");
 		expect(given["outer before"]![0]!.ctx.who).toBe("member");
 		expect(given["outer load"]![0]!.ctx.who).toBe("member");
+	});
+});
+
+describe("the services of a request", () => {
+	// Two factories, a plugin's and then the app's, which count what they
+	// made, and a page whose functions and component keep what they were
+	// given.
+	function serviced() {
+		const made: string[] = [];
+		const seen: Record<string, object> = {};
+		const keep =
+			(name: string) =>
+			({ services }: { services: object }) => {
+				seen[name] = services;
+				return {};
+			};
+		const layout: LayoutModule = {
+			default: (props) => h("div", null, props.children),
+			serverBeforeLoad: keep("serverBeforeLoad"),
+			serverLoad: keep("serverLoad"),
+			beforeLoad: keep("beforeLoad"),
+		};
+		const options: PageOptions = {
+			pattern: "/orgs/{org}",
+			layouts: [layout],
+			page: {
+				default: function Serviced() {
+					const services = useServices<{ db: string; cache: string }>();
+					seen.component = services;
+					return h("main", null, `${services.db}, ${services.cache}`);
+				},
+				load: keep("load"),
+			},
+			chain: chain<BaseContext>()
+				.derive("tenant", (ctx) => ctx.request.headers.get("x-tenant"))
+				.beforeHandler(serverBefore(0, layout.serverBeforeLoad!)),
+			services: [
+				(ctx) => {
+					made.push(`plugin for ${ctx.tenant}`);
+					return { db: "the plugin's", cache: `cache of ${ctx.tenant}` };
+				},
+				(ctx) => {
+					made.push(`app for ${ctx.tenant}`);
+					// In the place of the plugin's.
+					return { db: `db of ${ctx.params.org}` };
+				},
+			],
+			render: [
+				(_ctx, info) => {
+					if (_ctx.request.headers.has("x-plugged")) {
+						seen.render = info.services;
+					}
+				},
+			],
+		};
+		return { made, seen, options };
+	}
+
+	test("are made once for a request, of every factory in its order, and are the same for every function and for the page's components", async () => {
+		const { made, seen, options } = serviced();
+		const { ask } = app(options);
+
+		const response = await ask("/orgs/acme", {
+			"x-tenant": "t1",
+			"x-plugged": "1",
+		});
+		expect(await response.text()).toContain(
+			"<main>db of acme, cache of t1</main>",
+		);
+		expect(made).toEqual(["plugin for t1", "app for t1"]);
+		expect(Object.keys(seen).sort()).toEqual([
+			"beforeLoad",
+			"component",
+			"load",
+			"render",
+			"serverBeforeLoad",
+			"serverLoad",
+		]);
+		for (const [name, services] of Object.entries(seen)) {
+			expect(services, name).toBe(seen.serverLoad);
+		}
+
+		// Another request has its own.
+		const first = seen.serverLoad;
+		await ask(dataPath("/orgs/acme"), { "x-tenant": "t2" });
+		expect(made).toEqual([
+			"plugin for t1",
+			"app for t1",
+			"plugin for t2",
+			"app for t2",
+		]);
+		expect(seen.serverLoad).not.toBe(first);
+		expect(seen.serverLoad).toEqual({ db: "db of acme", cache: "cache of t2" });
+	});
+
+	test("are not made for a request that reads none", async () => {
+		const { made, options } = serviced();
+		const { ask } = app({
+			...options,
+			layouts: [],
+			chain: undefined,
+			page: {
+				default: () => h("main", null, "Plain"),
+				serverLoad: ({ params }) => ({ org: params.org }),
+			},
+		});
+
+		expect(await (await ask("/orgs/acme")).text()).toContain("Plain");
+		expect(made).toEqual([]);
+	});
+
+	test("are the same for the page that answers after another declined", async () => {
+		const { made, options } = serviced();
+		const seen: object[] = [];
+		const { ask } = app(
+			{
+				...options,
+				layouts: [],
+				chain: undefined,
+				page: {
+					default: () => null,
+					serverLoad({ services }) {
+						seen.push(services);
+						return NO_MATCH;
+					},
+				},
+			},
+			{
+				pattern: "/orgs/{name}",
+				services: options.services,
+				page: {
+					default: () => h("main", null, "Next"),
+					serverLoad: ({ services }) => void seen.push(services),
+				},
+			},
+		);
+
+		expect(await (await ask("/orgs/acme")).text()).toContain("Next");
+		expect(seen).toHaveLength(2);
+		expect(seen[1]).toBe(seen[0]);
+		expect(made).toHaveLength(2);
+	});
+
+	test("are an empty object for an app without any", async () => {
+		const seen: object[] = [];
+		const { ask } = app({
+			pattern: "/plain",
+			page: {
+				default: function Plain() {
+					seen.push(useServices());
+					return h("main", null, "Plain");
+				},
+				serverLoad: ({ services }) => void seen.push(services),
+			},
+		});
+
+		await ask("/plain");
+		expect(seen).toEqual([{}, {}]);
 	});
 });
 
@@ -3187,7 +3346,7 @@ describe("the nonce of a content security policy", () => {
 		);
 
 		await ask("/signed");
-		expect(told).toEqual([{ nonce: undefined }, undefined]);
+		expect(told).toEqual([{ nonce: undefined, services: {} }, undefined]);
 	});
 });
 

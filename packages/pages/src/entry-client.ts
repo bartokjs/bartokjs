@@ -3,6 +3,7 @@ export {
 	browserHeadHost,
 	browserHost,
 	browserRefetchHost,
+	browserServices,
 	pluginHooks,
 	start,
 	type StartOptions,
@@ -28,7 +29,11 @@ export {
 	type Shown,
 } from "./client.ts";
 export { localizedFind } from "./localized-find.ts";
-export type { ClientHooks } from "./plugin.ts";
+export type {
+	ClientHooks,
+	ClientServicesFactory,
+	ClientStartInfo,
+} from "./plugin.ts";
 export {
 	createNavigation,
 	type BrowserNavigation,

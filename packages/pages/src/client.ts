@@ -69,6 +69,7 @@ export interface LoadContext<
 	Params = Readonly<Record<string, string>>,
 	Ctx = unknown,
 	Locals = object,
+	Services = object,
 > {
 	/** The page's path parameters. */
 	params: Params;
@@ -86,6 +87,12 @@ export interface LoadContext<
 	 * visitor's cookies. The typed client accepts it as its `fetch`.
 	 */
 	fetch: PageFetch;
+	/**
+	 * The app's services, by their names: the request's on the server, and
+	 * the browser's in the browser. It has the services that both sides
+	 * have. See `serverServices` and `clientServices` of the routes plugin.
+	 */
+	services: Services;
 	/**
 	 * The request's context on the server, as the hooks of the level and
 	 * of the layouts outside it left it, and `undefined` in the browser. A
@@ -118,6 +125,7 @@ export interface BeforeLoadContext<
 	Params = Readonly<Record<string, string>>,
 	Ctx = unknown,
 	Locals = object,
+	Services = object,
 > {
 	/** The page's path parameters. */
 	params: Params;
@@ -135,6 +143,12 @@ export interface BeforeLoadContext<
 	 * visitor's cookies. The typed client accepts it as its `fetch`.
 	 */
 	fetch: PageFetch;
+	/**
+	 * The app's services, by their names: the request's on the server, and
+	 * the browser's in the browser. It has the services that both sides
+	 * have. See `serverServices` and `clientServices` of the routes plugin.
+	 */
+	services: Services;
 	/**
 	 * The request's context on the server, as the layout's hooks left it,
 	 * and `undefined` in the browser. A server query takes the whole
@@ -159,6 +173,7 @@ export interface ClientLoadContext<
 	Params = Readonly<Record<string, string>>,
 	ServerData = object,
 	Locals = object,
+	Services = object,
 > {
 	/** The page's path parameters. */
 	params: Params;
@@ -172,6 +187,11 @@ export interface ClientLoadContext<
 	 * with `signal`.
 	 */
 	fetch: PageFetch;
+	/**
+	 * The browser's services, by their names: what the factories of
+	 * `clientServices` returned when the app started.
+	 */
+	services: Services;
 	/**
 	 * Values that the browser's before-load functions (`clientBeforeLoad`)
 	 * returned: the level's own, and those of the layouts outside it.
@@ -226,6 +246,7 @@ export interface ClientLoadContext<
 export interface ClientBeforeLoadContext<
 	Params = Readonly<Record<string, string>>,
 	Locals = object,
+	Services = object,
 > {
 	/** The page's path parameters. */
 	params: Params;
@@ -239,6 +260,11 @@ export interface ClientBeforeLoadContext<
 	 * with `signal`.
 	 */
 	fetch: PageFetch;
+	/**
+	 * The browser's services, by their names: what the factories of
+	 * `clientServices` returned when the app started.
+	 */
+	services: Services;
 	/** Values that the `clientBeforeLoad`s of the outer layouts returned. */
 	locals: Locals;
 }
@@ -400,6 +426,11 @@ export interface ClientOptions {
 	reload: (url: string) => void;
 	/** Function that sends the requests. By default, the global `fetch`. */
 	fetch?: (url: string, init: RequestInit) => Promise<Response>;
+	/**
+	 * The browser's services, which every load function and before-load
+	 * function has in its argument.
+	 */
+	services?: object | undefined;
 	/**
 	 * ID of the build that the document came from. The client uses only the
 	 * data of that build. By default, it uses the data of any build.
@@ -639,6 +670,7 @@ const KEPT_FOR = 10_000;
 export function createClient(options: ClientOptions): Client {
 	const { routes, find, origin, reload } = options;
 	const ask = options.fetch ?? ((url, init) => fetch(url, init));
+	const services = options.services ?? {};
 	const { buildId } = options;
 	// Data of another build names other pages by the same numbers.
 	const isOurs = (value: unknown): value is Payload =>
@@ -779,6 +811,7 @@ export function createClient(options: ClientOptions): Client {
 										url: new URL(url),
 										signal: own.signal,
 										fetch: send,
+										services,
 										ctx: undefined,
 										locals: sharedSo,
 										[LOADS]: loads,
@@ -788,6 +821,7 @@ export function createClient(options: ClientOptions): Client {
 										url: new URL(url),
 										signal: own.signal,
 										fetch: send,
+										services,
 										locals: so,
 									} satisfies ClientBeforeLoadContext),
 						);
@@ -851,6 +885,7 @@ export function createClient(options: ClientOptions): Client {
 							url: new URL(url),
 							signal: own.signal,
 							fetch: send,
+							services,
 							ctx: undefined,
 							locals: began.shared[index]!,
 							[LOADS]: loads,
@@ -862,6 +897,7 @@ export function createClient(options: ClientOptions): Client {
 						url: new URL(url),
 						signal: own.signal,
 						fetch: send,
+						services,
 						locals: began.locals[index]!,
 						served: here && (here.data[index] ?? {}),
 						serverData() {

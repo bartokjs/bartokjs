@@ -11,3 +11,6 @@ const hooks: ClientHooks = {
 };
 
 export default hooks;
+
+/** The plugin's services for the browser. */
+export const services = () => ({ stamp: "stamped in the browser", seen });

@@ -18,6 +18,7 @@ import {
 	useParams,
 	usePattern,
 	useRequestContext,
+	useServices,
 	within,
 } from "./context.ts";
 import type { Component } from "./nest.ts";
@@ -31,6 +32,7 @@ const reach = (): Reach => ({
 	navigation: stillNavigation("http://app.test/here"),
 	forms: stillForms(undefined),
 	refetch: stillRefetch(),
+	services: {},
 	markups: stillMarkups(),
 	params: { slug: "here" },
 	pattern: "/links/{slug}",
@@ -127,6 +129,7 @@ describe("where a component is", () => {
 						navigation: stillNavigation("http://app.test/here?a=1#part"),
 						forms: stillForms(undefined),
 						refetch: stillRefetch(),
+						services: {},
 						markups: stillMarkups(),
 						params: {},
 						pattern: "",
@@ -229,6 +232,24 @@ describe("where a component is", () => {
 		expectTypeOf<ReturnType<typeof useRequestContext>>().toEqualTypeOf<
 			RequestContext | undefined
 		>();
+	});
+	test("has the services of the side that renders, and throws outside a page", () => {
+		type Mine = { api: { name: string } };
+		const Asking = (): VNode<any> => {
+			const services = useServices<Mine>();
+			expectTypeOf(services).toEqualTypeOf<Mine>();
+			return h("p", null, services.api.name);
+		};
+
+		// The reach has those of the request on the server, and those that
+		// `start()` made in the browser.
+		const services: Mine = { api: { name: "of the request" } };
+		expect(
+			renderToString(within({ ...reach(), services }, h(Asking, {}))),
+		).toBe("<p>of the request</p>");
+		expect(() => renderToString(h(Asking, {}))).toThrow(
+			"useServices() was called outside a page",
+		);
 	});
 	test("has the pattern of its own page's path where it is said, and the reach's otherwise", () => {
 		function Which(): VNode<any> {

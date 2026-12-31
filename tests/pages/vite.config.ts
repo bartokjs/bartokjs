@@ -91,7 +91,7 @@ const customRoutes: Plugin = {
 
 // A plugin with what one can have beside pages: hooks before those of
 // every level, a route, a function for each document that the server
-// renders, and hooks for the browser. Its modules are files of the app
+// renders, hooks for the browser, and services for each side. Its modules are files of the app
 // here, where a plugin that is a package names its own.
 const ofQueries = (name: string) =>
 	fileURLToPath(new URL(`src/plugins/queries/${name}.ts`, import.meta.url));
@@ -112,6 +112,9 @@ const queries: Plugin = {
 				module: ofQueries("browser"),
 				options: { name: "sentQueries" },
 			},
+			// The query client of each side, by one name.
+			serverServices: { module: ofQueries("server"), export: "services" },
+			clientServices: { module: ofQueries("browser"), export: "services" },
 		} satisfies PagesApi,
 	},
 };
@@ -121,6 +124,9 @@ const pagesOptions: PagesOptions = {
 	clientFile: `src/routes.${renderer}.client.gen.ts`,
 	clientEntry: `src/entry.client.${renderer}.ts`,
 	context: { module: "src/shared.ts", export: "shared" },
+	// The app's own services, after the plugin's: a factory for each side.
+	serverServices: "src/services.server.ts",
+	clientServices: "src/services.client.ts",
 	trailingSlash: "redirect",
 	// One page is written as a file by the build of the server, which the
 	// build starts for it: there are three entries, so it is told which.

@@ -5,9 +5,15 @@ A component navigates with the renderer's `Link` and `useNavigate()`. Code that 
 ```tsx
 // src/entry.client.tsx
 import { start } from "@bartokjs/pages/client";
-import { find, hooks, renderer, routes } from "./routes.client.gen.ts";
+import {
+  find,
+  hooks,
+  renderer,
+  routes,
+  services,
+} from "./routes.client.gen.ts";
 
-const navigation = await start({ routes, find, renderer, hooks });
+const navigation = await start({ routes, find, renderer, hooks, services });
 
 addEventListener("keydown", (event) => {
   if (event.key === "?") void navigation.navigate("/help");

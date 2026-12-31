@@ -3888,6 +3888,61 @@ function suite(renderer: string, mode: Mode) {
 				expect(errors).toEqual([]);
 			});
 
+			test("the services of each side are every load's and every component's, the plugin's and the app's own", async () => {
+				// On the server a load of both sides has the request's: its
+				// client of the API asks the app itself, for the visitor.
+				const answer = await get("/services/loaded", {
+					headers: { cookie: "visitor=ada" },
+				});
+				expect(answer.status).toBe(200);
+				expect(await answer.text()).toContain(
+					"Loaded for ada with the services of the server</p>",
+				);
+
+				await open("/services");
+				await page.evaluate(() => {
+					document.cookie = "visitor=grace; path=/";
+				});
+				try {
+					// In the browser it has the browser's, and asks the network.
+					await mark();
+					const asked = await asks(async () => {
+						await page.locator("#to-loaded").click();
+						await sees("Loaded for grace with the services of the browser");
+					});
+					expect(asked).toEqual([]);
+					// And so has a component, whatever rendered it first.
+					await page.locator("#ask").click();
+					await sees("Asked for grace with the services of the browser");
+
+					await page.goto(host + "/services/loaded");
+					await page.locator("body.hydrated").waitFor();
+					await sees("Loaded for grace with the services of the server");
+					await page.locator("#ask").click();
+					await sees("Asked for grace with the services of the browser");
+				} finally {
+					await page.evaluate(() => {
+						document.cookie = "visitor=; path=/; max-age=0";
+					});
+				}
+
+				// A load of one side has the services of its side, the same
+				// ones as the before-load of that side. The browser's are
+				// made once for a document, however many pages it shows.
+				await open("/services");
+				await mark();
+				await page.locator("#to-kinds").click();
+				await sees("Of the server, the before-load's own");
+				await sees("Of the browser, the before-load's own, made 1 time(s)");
+				await page.goBack();
+				await page.locator("#to-kinds").waitFor();
+				await page.locator("#to-kinds").click();
+				await sees("Of the browser, the before-load's own, made 1 time(s)");
+				expect(await marked()).toBe(true);
+
+				expect(errors).toEqual([]);
+			});
+
 			test("a load asks the app's own API with the `fetch` of its argument, for the visitor on both sides", async () => {
 				// The server's run asks the app itself, with the cookie of the
 				// request for the document.
