@@ -26,6 +26,8 @@
 //
 // `TEST_RENDERERS` and `TEST_MODES` name what to run, with commas: all of
 // `react,preact` and the seventeen modes unless they say otherwise.
+// `TEST_OUTPUT` names a folder for what each server printed, a file for
+// each renderer and mode.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -38,7 +40,15 @@ import {
 	type BrowserContext,
 	type Page,
 } from "playwright";
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+} from "vitest";
 import {
 	ASIDE_PHRASE,
 	ASIDE_TITLE,
@@ -295,6 +305,8 @@ function suite(renderer: string, mode: Mode) {
 	describe.skipIf(skipped)(title, () => {
 		let host: string;
 		let server: ChildProcess | undefined;
+		// What the server printed.
+		let printed: string[] = [];
 		// What the build for Fastly Compute wrote.
 		let builtForFastly = "";
 		let context: BrowserContext;
@@ -513,6 +525,7 @@ function suite(renderer: string, mode: Mode) {
 			}
 
 			server = started.child;
+			printed = started.output;
 			let gone = false;
 			void started.exited.then(() => (gone = true));
 
@@ -581,7 +594,37 @@ function suite(renderer: string, mode: Mode) {
 				}
 				await exited;
 			}
+
+			// For a failure that only the server's own words explain.
+			if (process.env.TEST_OUTPUT) {
+				fs.mkdirSync(process.env.TEST_OUTPUT, { recursive: true });
+				fs.writeFileSync(
+					path.join(process.env.TEST_OUTPUT, `${renderer}-${mode}.txt`),
+					printed.join(""),
+				);
+			}
 		});
+
+		// In development Fastly's local server runs each request in an
+		// instance of its own, which asks Vite for every module of the app
+		// again, each over a connection of its own (`vite-plugin-fastly`'s
+		// runner): about 145 for one request of this app. A closed
+		// connection keeps its port for 30 seconds on macOS, of 16,384 that
+		// a machine has, and with none left a connection to Vite is refused
+		// and the service answers with a 500. So a test waits there while
+		// too many are kept. (Linux uses such a port again for a connection
+		// of the machine to itself.)
+		if (mode === "dev-fastly" && process.platform === "darwin") {
+			const kept = () =>
+				Number(
+					spawnSync("sh", ["-c", "netstat -an -p tcp | grep -c TIME_WAIT"], {
+						encoding: "utf8",
+					}).stdout,
+				);
+			beforeEach(async () => {
+				while (kept() > 11_000) await sleep(1_000);
+			}, HOOK_TIMEOUT);
+		}
 
 		// Goes to a page and waits until it is the browser's.
 		async function open(pathname: string) {
