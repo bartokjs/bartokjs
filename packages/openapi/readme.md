@@ -195,7 +195,7 @@ const written = plugin().onRoutesResolved(({ routes }) => {
 
 A schema that several routes use is written once, and the document has the same object in each of those places. Copy a schema before you change it for one operation.
 
-See [the release notes](https://github.com/bartokjs/bartokjs/releases) for each version's changes, with the breaking changes first. Read them before you upgrade.
+See [the changelog](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/CHANGELOG.md) for each version's changes, with the breaking changes first. Read it before you upgrade. All of Bartok's packages have the same version and one changelog, which the `bartokjs` package includes: `node_modules/bartokjs/CHANGELOG.md` in an app.
 
 ## License and credits
 
