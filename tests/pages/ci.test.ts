@@ -3574,6 +3574,33 @@ function suite(renderer: string, mode: Mode) {
 				expect(errors).toEqual([]);
 			});
 
+			test("begins a query that it does not wait for, which a part of the page waits for on either side", async () => {
+				const { html } = await read("/plugin/begun");
+				expect(html).toContain("BEGUN BY THE LOAD from the server</p>");
+
+				// The server's query came with the document.
+				errors = [];
+				const taken = await asks(async () => {
+					await page.goto(host + "/plugin/begun");
+					await page.locator("body.hydrated").waitFor();
+					await sees("BEGUN BY THE LOAD from the server");
+				});
+				expect(taken).toEqual([]);
+				expect(errors).toEqual([]);
+
+				// In the browser the load asks, once, and the part of the page
+				// waits for that.
+				await open("/both");
+				await mark();
+				const asked = await asks(async () => {
+					await page.locator("#to-begun").click();
+					await sees("BEGUN BY THE LOAD from the browser");
+				});
+				expect(asked).toEqual([expect.stringMatching(FN)]);
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
 			test("the browser runs it for the shell of a page that it renders, and not where the shell came with the page's data", async () => {
 				// Nothing of the page ran for the shell.
 				const shell = await read("/client/both");

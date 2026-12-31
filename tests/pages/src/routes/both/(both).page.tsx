@@ -26,6 +26,9 @@ export default function BothPage() {
 			<Link id="to-cached" href="/plugin/both">
 				A load that fills a query client
 			</Link>
+			<Link id="to-begun" href="/plugin/begun">
+				A load that begins a query
+			</Link>
 		</main>
 	);
 }
