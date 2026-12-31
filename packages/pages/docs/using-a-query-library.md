@@ -27,7 +27,7 @@ import { addProject, listProjects, projectsOf } from "./projects.ts";
 
 // The server renders the page with the projects. It calls the app's own
 // function, and not the query.
-export function serverLoad(ctx: Level["ctx"]) {
+export function serverLoad({ ctx }: Level["serverLoad"]) {
   return { projects: projectsOf(ctx) };
 }
 

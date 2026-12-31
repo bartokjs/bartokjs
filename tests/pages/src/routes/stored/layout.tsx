@@ -6,7 +6,7 @@ import type { Levels } from "../../routes.react.gen.ts";
 // before any load, gives the loads of the pages under it what they share,
 // and can send the browser elsewhere without the server.
 export function clientBeforeLoad(
-	context: Levels["stored/layout"]["clientBefore"],
+	context: Levels["stored/layout"]["clientBeforeLoad"],
 ) {
 	if (context.url.searchParams.has("leave")) {
 		return redirect("/redirect/target");

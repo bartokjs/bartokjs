@@ -197,11 +197,3 @@ export type CommonOf<F> =
 			? Common
 			: {}
 		: never;
-
-/**
- * Locals that a before-load function passes to the levels inside, inferred
- * from the function's type.
- */
-export type GivenBy<F> = [Returned<F>] extends [never]
-	? {}
-	: Exclude<Returned<F>, Outcome | Answer | undefined | void>;

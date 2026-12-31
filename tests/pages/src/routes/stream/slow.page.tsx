@@ -5,7 +5,7 @@ export const head: Levels["stream/slow.page"]["head"] = {
 	title: "A part that waits",
 };
 
-export function serverLoad(ctx: Levels["stream/slow.page"]["ctx"]) {
+export function serverLoad({ ctx }: Levels["stream/slow.page"]["serverLoad"]) {
 	return slowLoad(ctx);
 }
 

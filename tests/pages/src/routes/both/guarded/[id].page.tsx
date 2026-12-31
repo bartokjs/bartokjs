@@ -3,12 +3,12 @@ import { told } from "../told.ts";
 
 type Level = Levels["both/guarded/[id].page"];
 
-// Behind the layout's guard. On the server the load has what the guard
-// left on the context, and in the browser it has no context at all.
+// Behind the layout's guard. On the server the load has what the layout's
+// hooks left on the context, and in the browser it has no context at all.
 export async function load(c: Level["load"]) {
 	return {
 		item: await told.run(c, { text: `guarded ${c.params.id}` }),
-		guard: c.ctx ? c.ctx.locals.guard : "not here",
+		guard: c.ctx ? c.ctx.guard : "not here",
 	};
 }
 

@@ -7,7 +7,7 @@ type Level = Levels["intl/[lang]/(home).page"];
 const TITLES: Record<string, string> = { en: "Welcome", tr: "Hoş geldiniz" };
 
 // The language is a parameter of the address where the path has none.
-export function clientLoad({ params }: Level["client"]) {
+export function clientLoad({ params }: Level["clientLoad"]) {
 	return { lang: params.lang };
 }
 

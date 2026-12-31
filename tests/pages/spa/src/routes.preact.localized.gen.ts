@@ -35,31 +35,29 @@ const base = chain();
 
 /**
  * The types of each page and layout: the context that its hooks start from
- * (`chain<Levels["layout"]["outside"]>()`), the context of its before-load
- * and of its load, its component's props, and its `head`.
+ * (`chain<Levels["layout"]["outside"]>()`), the context after them (`ctx`),
+ * the argument of each load function and before-load function that it has,
+ * by the function's name, its component's props, and its `head`.
  */
 export interface Levels {
 	"layout": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/"> };
-		before: CtxOf<typeof base> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/"> };
 		props: {};
 		head: HeadOf<Levels["layout"]["props"], PathParams<"/">>;
 	};
 	"books/layout": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/books/{id}"> };
-		before: CtxOf<typeof base> & { params: PathParams<"/books/{id}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/books/{id}"> };
 		props: Levels["layout"]["props"] & typeof l1.common;
-		beforeLoad: BeforeLoadContext<PathParams<"/books/{id}">, Levels["books/layout"]["before"], {}>;
+		beforeLoad: BeforeLoadContext<PathParams<"/books/{id}">, Levels["books/layout"]["ctx"], {}>;
 		head: HeadOf<Levels["books/layout"]["props"], PathParams<"/books/{id}">>;
 	};
 	"private/layout": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/private"> };
-		before: CtxOf<typeof base> & { params: PathParams<"/private"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/private"> };
 		props: Levels["layout"]["props"];
-		clientBefore: ClientBeforeLoadContext<PathParams<"/private">, {}>;
+		clientBeforeLoad: ClientBeforeLoadContext<PathParams<"/private">, {}>;
 		head: HeadOf<Levels["private/layout"]["props"], PathParams<"/private">>;
 	};
 	"(home).page": {
@@ -79,14 +77,14 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/intl/{lang}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/intl/{lang}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p2.clientLoad>;
-		client: ClientLoadContext<PathParams<"/intl/{lang}">, {}, {}>;
+		clientLoad: ClientLoadContext<PathParams<"/intl/{lang}">, {}, {}>;
 		head: HeadOf<Levels["intl/[lang]/(home).page"]["props"], PathParams<"/intl/{lang}">>;
 	};
 	"intl/[lang]/about.page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/intl/{lang}/about"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/intl/{lang}/about"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p3.clientLoad>;
-		client: ClientLoadContext<PathParams<"/intl/{lang}/about">, {}, {}>;
+		clientLoad: ClientLoadContext<PathParams<"/intl/{lang}/about">, {}, {}>;
 		head: HeadOf<Levels["intl/[lang]/about.page"]["props"], PathParams<"/intl/{lang}/about">>;
 	};
 	"private/(private).page": {
@@ -99,21 +97,21 @@ export interface Levels {
 		outside: CtxOf<typeof base> & { params: PathParams<"/shop/{lang}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/shop/{lang}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p5.clientLoad>;
-		client: ClientLoadContext<PathParams<"/shop/{lang}">, {}, {}>;
+		clientLoad: ClientLoadContext<PathParams<"/shop/{lang}">, {}, {}>;
 		head: HeadOf<Levels["shop/[lang]/(home).page"]["props"], PathParams<"/shop/{lang}">>;
 	};
 	"shop/[lang]/[...missing].page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/shop/{lang}{+missing}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/shop/{lang}{+missing}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p6.clientLoad>;
-		client: ClientLoadContext<PathParams<"/shop/{lang}{+missing}">, {}, {}>;
+		clientLoad: ClientLoadContext<PathParams<"/shop/{lang}{+missing}">, {}, {}>;
 		head: HeadOf<Levels["shop/[lang]/[...missing].page"]["props"], PathParams<"/shop/{lang}{+missing}">>;
 	};
 	"users/[id].page": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/users/{id}"> };
 		ctx: CtxOf<typeof base> & { params: PathParams<"/users/{id}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p7.clientLoad>;
-		client: ClientLoadContext<PathParams<"/users/{id}">, {}, {}>;
+		clientLoad: ClientLoadContext<PathParams<"/users/{id}">, {}, {}>;
 		head: HeadOf<Levels["users/[id].page"]["props"], PathParams<"/users/{id}">>;
 	};
 	"[...notFound].page": {

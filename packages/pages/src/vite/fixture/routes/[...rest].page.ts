@@ -4,9 +4,9 @@ import type { Levels } from "../routes.gen.ts";
 
 type Level = Levels["[...rest].page"];
 
-export function serverLoad(ctx: Level["ctx"]) {
+export function serverLoad({ ctx, params }: Level["serverLoad"]) {
 	return loaded(
-		{ rest: ctx.params.rest, site: ctx.site },
+		{ rest: params.rest, site: ctx.site },
 		// What the app had before the pages is in the context of a level.
 		{ status: 404, headers: { "x-for-tenant": ctx.tenant } },
 	);

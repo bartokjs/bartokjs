@@ -6,7 +6,7 @@ type Level = Levels["both/passed/kept/layout"];
 // Something of the server above the page, so that the page has data
 // there: a request for it that names the page as declined has to go on to
 // the next page's.
-export function serverBeforeLoad(ctx: Level["before"]) {
+export function serverBeforeLoad({ ctx }: Level["serverBeforeLoad"]) {
 	return { keeper: ctx.request.method };
 }
 

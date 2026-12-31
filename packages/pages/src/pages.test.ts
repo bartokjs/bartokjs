@@ -15,19 +15,13 @@ import { trailingSlash } from "bartokjs/trailing-slash";
 import { parse } from "devalue";
 import { h } from "preact";
 import { describe, expect, expectTypeOf, test } from "vitest";
-import {
-	loaded,
-	redirect,
-	refused,
-	type DataOf,
-	type GivenBy,
-} from "./outcome.ts";
+import { loaded, redirect, refused, type DataOf } from "./outcome.ts";
 import {
 	dataPath,
 	pagePathOf,
 	entering,
-	first,
-	further,
+	serverBefore,
+	type ServerLoadContext,
 	page,
 	reserved,
 	type CtxOf,
@@ -97,7 +91,7 @@ const root: LayoutModule = {
 		),
 	common: { title: "My app", sidebar: true },
 	serverHooks: rootHooks,
-	serverBeforeLoad: (ctx) => ({
+	serverBeforeLoad: ({ ctx }) => ({
 		user: ctx.session.name ? { name: ctx.session.name as string } : null,
 	}),
 	serverLoad: () => ({ year: 2026 }),
@@ -117,14 +111,14 @@ const admin: LayoutModule = {
 			{ id: "admin-boundary" },
 			`admin ${status} ${(data as { reason?: string } | undefined)?.reason}`,
 		),
-	serverBeforeLoad: (ctx) => {
+	serverBeforeLoad: ({ ctx, locals }) => {
 		if (ctx.request.headers.get("x-go")) return redirect("/login");
-		if (!ctx.locals.user) return refused(401, { reason: "login" });
-		if (ctx.locals.user.name === "mallory") throw new Error("before-load");
+		if (!locals.user) return refused(401, { reason: "login" });
+		if (locals.user.name === "mallory") throw new Error("before-load");
 		return { role: "admin" };
 	},
-	serverLoad: (ctx) => ({
-		userName: `${ctx.locals.user.name}/${ctx.locals.role}`,
+	serverLoad: ({ locals }) => ({
+		userName: `${locals.user.name}/${locals.role}`,
 	}),
 };
 
@@ -135,7 +129,7 @@ const userPage: PageModule = {
 			null,
 			`${props.person.name} for ${props.userName} in ${props.year}`,
 		),
-	serverLoad: (ctx) => {
+	serverLoad: ({ ctx }) => {
 		if (ctx.params.id === "0") return NO_MATCH;
 		if (ctx.params.id === "9") throw new Error("load");
 		return loaded(
@@ -148,8 +142,12 @@ const userPage: PageModule = {
 // The chains, as the generator writes them. A call on a chain changes the
 // chain, so a level goes on from a copy of the one outside it.
 const h0: any = chain().use(rootHooks);
-const c0: any = h0.fork().derive("locals", first(0, root.serverBeforeLoad!));
-const c1: any = c0.fork().refine("locals", further(1, admin.serverBeforeLoad!));
+const c0: any = h0
+	.fork()
+	.beforeHandler(serverBefore(0, root.serverBeforeLoad!));
+const c1: any = c0
+	.fork()
+	.beforeHandler(serverBefore(1, admin.serverBeforeLoad!));
 
 const userRoute: PageOptions = {
 	pattern: "/admin/users/{id}",
@@ -290,6 +288,197 @@ describe("a page with its layouts", () => {
 	});
 });
 
+describe("what a load and a before-load of the server are given", () => {
+	// A folder with a hook and a before-load at each of two levels, and a
+	// page with a load. Each function keeps what it was given.
+	function levels() {
+		const given: Record<string, ServerLoadContext<any, any, any>[]> = {};
+		const keep = (name: string, c: ServerLoadContext<any, any, any>) =>
+			void (given[name] ??= []).push(c);
+		const outer: LayoutModule = {
+			default: (props) => h("div", null, props.children),
+			serverBeforeLoad(c) {
+				keep("outer before", c);
+				return { db: "main", user: "ada" };
+			},
+			serverLoad(c) {
+				keep("outer load", c);
+				return {};
+			},
+		};
+		const inner: LayoutModule = {
+			default: (props) => h("section", null, props.children),
+			serverBeforeLoad(c) {
+				keep("inner before", c);
+				return { db: "tenant", tenant: c.params.org };
+			},
+			serverLoad(c) {
+				keep("inner load", c);
+				return {};
+			},
+		};
+		const options: PageOptions = {
+			pattern: "/orgs/{org}",
+			layouts: [outer, inner],
+			page: {
+				default: () => h("main", null, "Org"),
+				serverLoad(c) {
+					keep("page load", c);
+					return {};
+				},
+			},
+			chain: chain<BaseContext>()
+				.derive("who", () => "visitor")
+				.beforeHandler(serverBefore(0, outer.serverBeforeLoad!))
+				.beforeHandler(entering(1))
+				.refine("who", () => "member")
+				.beforeHandler(serverBefore(1, inner.serverBeforeLoad!)),
+		};
+		return { given, options };
+	}
+
+	test("the request's context, and beside it the page's parameters, its URL, and what the before-loads returned", async () => {
+		const { given, options } = levels();
+		const { ask } = app(options);
+
+		expect((await ask("/orgs/acme?tab=people")).status).toBe(200);
+		for (const [name, [c]] of Object.entries(given)) {
+			expect(Object.keys(c!), name).toEqual([
+				"ctx",
+				"params",
+				"url",
+				"signal",
+				"locals",
+			]);
+			expect(c!.params, name).toEqual({ org: "acme" });
+			expect(c!.params, name).toBe(c!.ctx.params);
+			expect(c!.url.href, name).toBe("http://localhost/orgs/acme?tab=people");
+			// One URL for a function, which is its own to change.
+			expect(c!.url, name).toBe(c!.url);
+			expect(c!.signal, name).toBe(c!.ctx.request.abortSignal);
+			expect(c!.ctx.request.path, name).toBe("/orgs/acme");
+			// What a before-load returns is no part of the context.
+			expect("locals" in c!.ctx, name).toBe(false);
+		}
+
+		expect(given["outer load"]![0]!.url).not.toBe(given["page load"]![0]!.url);
+	});
+
+	test("what a before-load returned is for the before-loads further in and for the loads from its level inward, and a load outside is given none of it", async () => {
+		const { given, options } = levels();
+		const { ask } = app(options);
+
+		await ask("/orgs/acme");
+		expect(given["outer before"]![0]!.locals).toEqual({});
+		expect(given["inner before"]![0]!.locals).toEqual({
+			db: "main",
+			user: "ada",
+		});
+		// Not what the level further in said for the same key, or beside it.
+		expect(given["outer load"]![0]!.locals).toEqual({
+			db: "main",
+			user: "ada",
+		});
+		const inside = { db: "tenant", user: "ada", tenant: "acme" };
+		expect(given["inner load"]![0]!.locals).toEqual(inside);
+		expect(given["page load"]![0]!.locals).toEqual(inside);
+	});
+
+	test("the URL of a request for the page's data is the page's, without what the browser's client adds", async () => {
+		const { given, options } = levels();
+		const { ask } = app(options);
+
+		const response = await ask(
+			dataPath("/orgs/acme") + "?tab=people&_declined=7",
+		);
+		expect(response.status).toBe(200);
+		for (const [name, [c]] of Object.entries(given)) {
+			expect(c!.url.href, name).toBe("http://localhost/orgs/acme?tab=people");
+			expect(c!.params, name).toEqual({ org: "acme" });
+		}
+
+		expect(Object.keys(given)).toEqual([
+			"outer before",
+			"inner before",
+			"outer load",
+			"inner load",
+			"page load",
+		]);
+	});
+
+	test("after a rewrite, the URL is still the one that the browser requested", async () => {
+		const seen: string[] = [];
+		const { ask } = app(
+			{
+				pattern: "/old/{id}",
+				page: {
+					default: () => null,
+					serverLoad: ({ params }) => rewrite(`/new/${params.id}`),
+				},
+			},
+			{
+				pattern: "/new/{id}",
+				page: {
+					default: () => h("main", null, "New"),
+					serverLoad: ({ url, params }) =>
+						void seen.push(`${url.pathname} ${params.id}`),
+				},
+			},
+		);
+
+		await ask("/old/7");
+		await ask(dataPath("/old/7"));
+		expect(seen).toEqual(["/old/7 7", "/old/7 7"]);
+	});
+
+	test("the page that answers after another declined or rewrote is given nothing of that page's before-loads", async () => {
+		const { options } = levels();
+		const seen: unknown[] = [];
+		const { ask } = app(
+			{
+				...options,
+				page: {
+					default: () => null,
+					serverLoad: ({ params }) =>
+						params.org === "moved" ? rewrite("/teams/moved") : NO_MATCH,
+				},
+			},
+			{
+				// The page's own level is where the first page's inner layout
+				// was.
+				pattern: "/orgs/{name}",
+				layouts: [{ default: (props) => h("div", null, props.children) }],
+				page: {
+					default: () => h("main", null, "Next"),
+					serverLoad: ({ locals }) => void seen.push(locals),
+				},
+			},
+			{
+				pattern: "/teams/{name}",
+				page: {
+					default: () => h("main", null, "Team"),
+					serverLoad: ({ locals }) => void seen.push(locals),
+				},
+			},
+		);
+
+		expect(await (await ask("/orgs/acme")).text()).toContain("Next");
+		expect(await (await ask("/orgs/moved")).text()).toContain("Team");
+		await ask(dataPath("/orgs/acme"));
+		await ask(dataPath("/orgs/moved"));
+		expect(seen).toEqual([{}, {}, {}, {}]);
+	});
+
+	test("an inner level's hook that changes a key of the context changes it for the loads outside too: the context is one object for a request", async () => {
+		const { given, options } = levels();
+		const { ask } = app(options);
+
+		await ask("/orgs/acme");
+		expect(given["outer before"]![0]!.ctx.who).toBe("member");
+		expect(given["outer load"]![0]!.ctx.who).toBe("member");
+	});
+});
+
 describe("a before-load that does not go on", () => {
 	test("a redirect is a redirect for the page, and is said in the body of the data", async () => {
 		const { ask } = app(userRoute);
@@ -353,9 +542,8 @@ describe("a before-load that does not go on", () => {
 			{
 				pattern: "/old",
 				page: { default: () => h("main", null, "Old") },
-				chain: chain().derive(
-					"locals",
-					first(0, (ctx) =>
+				chain: chain().beforeHandler(
+					serverBefore(0, ({ ctx }) =>
 						ctx.request.headers.get("x-rewrite") ? rewrite("/new") : NO_MATCH,
 					),
 				),
@@ -401,7 +589,7 @@ describe("a before-load that does not go on", () => {
 				id: 0,
 				page: {
 					default: () => h("main", null, "Old"),
-					serverLoad: (ctx) => rewrite(`/new/${ctx.params.id}`),
+					serverLoad: ({ ctx }) => rewrite(`/new/${ctx.params.id}`),
 				},
 			},
 			{
@@ -409,7 +597,7 @@ describe("a before-load that does not go on", () => {
 				id: 1,
 				page: {
 					default: (props) => h("main", null, `New ${props.id}`),
-					serverLoad: (ctx) => ({ id: ctx.params.id }),
+					serverLoad: ({ ctx }) => ({ id: ctx.params.id }),
 				},
 			},
 		);
@@ -426,29 +614,32 @@ describe("a before-load that does not go on", () => {
 		});
 	});
 
-	test("what the first one returns is not changed by the ones further in", async () => {
+	test("what one returns is for its own level and the levels further in: a load outside has none of it, and what the first one returned is not changed", async () => {
 		const shared = { a: 1 };
 		const { ask } = app({
 			pattern: "/",
 			page: {
 				default: (props) =>
-					h("main", null, Object.entries(props.seen).join(" ")),
+					h(
+						"main",
+						null,
+						`${Object.entries(props.outside).join(" ")} | ${Object.entries(props.seen).join(" ")}`,
+					),
+				serverLoad: ({ locals }) => ({ seen: locals }),
 			},
-			layouts: [{ serverLoad: (ctx) => ({ seen: ctx.locals }) }],
+			layouts: [{ serverLoad: ({ locals }) => ({ outside: locals }) }, {}],
 			chain: chain()
-				.derive(
-					"locals",
-					first(0, () => shared),
-				)
-				.refine(
-					"locals",
-					further(1, (ctx: { locals: { a: number } }) => ({
-						b: ctx.locals.a + 1,
+				.beforeHandler(serverBefore(0, () => shared))
+				.beforeHandler(
+					serverBefore(1, ({ locals }: { locals: { a: number } }) => ({
+						b: locals.a + 1,
 					})),
 				),
 		});
 
-		expect(await (await ask("/")).text()).toContain("<main>a,1 b,2</main>");
+		expect(await (await ask("/")).text()).toContain(
+			"<main>a,1 | a,1 b,2</main>",
+		);
 		expect(shared).toEqual({ a: 1 });
 	});
 });
@@ -488,7 +679,7 @@ describe("a hook of a level that throws", () => {
 
 describe("a component that throws while it is rendered", () => {
 	// Each level is told by its data whether to throw: `x-throw` names who.
-	const told = (ctx: any) => ({
+	const told = ({ ctx }: any) => ({
 		throwing: (ctx.request.headers.get("x-throw") as string | null) ?? "",
 	});
 	const unless = (throwing: string, name: string) => {
@@ -871,7 +1062,7 @@ describe("a hook of a level that answers", () => {
 						`members ${status} ${(data as { reason: string }).reason}`,
 					),
 				serverHooks,
-				serverLoad: (ctx) => ({ name: ctx.member.name }),
+				serverLoad: ({ ctx }) => ({ name: ctx.member.name }),
 			},
 		],
 		page: { default: () => h("main", null, "In") },
@@ -1055,13 +1246,14 @@ describe("a before-load or a load that returns a response", () => {
 
 	const outer: LayoutModule = {
 		default: (props) => h("div", { id: "outer" }, props.children),
-		serverBeforeLoad: (ctx) => answers(ctx, "first") ?? { a: 1 },
+		serverBeforeLoad: ({ ctx }) => answers(ctx, "first") ?? { a: 1 },
 	};
 	const inner: LayoutModule = {
 		default: (props) => h("section", { id: "inner" }, props.children),
 		Boundary,
-		serverBeforeLoad: (ctx) => answers(ctx, "further") ?? { b: ctx.locals.a },
-		serverLoad: (ctx) => answers(ctx, "load") ?? { c: ctx.locals.b },
+		serverBeforeLoad: ({ ctx, locals }) =>
+			answers(ctx, "further") ?? { b: locals.a },
+		serverLoad: ({ ctx, locals }) => answers(ctx, "load") ?? { c: locals.b },
 	};
 
 	const route: PageOptions = {
@@ -1070,11 +1262,11 @@ describe("a before-load or a load that returns a response", () => {
 		page: {
 			default: (props) => h("main", null, `c is ${props.c}`),
 			Boundary,
-			serverLoad: (ctx) => answers(ctx, "page"),
+			serverLoad: ({ ctx }) => answers(ctx, "page"),
 		},
 		chain: chain()
-			.derive("locals", first(0, outer.serverBeforeLoad!))
-			.refine("locals", further(1, inner.serverBeforeLoad!)),
+			.beforeHandler(serverBefore(0, outer.serverBeforeLoad!))
+			.beforeHandler(serverBefore(1, inner.serverBeforeLoad!)),
 	};
 
 	test("an error with a name is a failure of its level", async () => {
@@ -1183,7 +1375,7 @@ describe("a before-load or a load that returns a response", () => {
 });
 
 describe("in the types, a response", () => {
-	const before = (ctx: { n: number }) =>
+	const before = ({ ctx }: { ctx: { n: number } }) =>
 		ctx.n ? fail(ctx, "gone", 410) : { a: 1 };
 	const load = async (ctx: { n: number }) =>
 		await Promise.resolve(
@@ -1195,35 +1387,21 @@ describe("in the types, a response", () => {
 		);
 
 	// Each takes the value, so that the value is used.
-	const given = <F>(before: F) => {
-		void before;
-		return expectTypeOf<GivenBy<F>>();
-	};
 	const data = <F>(load: F) => {
 		void load;
 		return expectTypeOf<DataOf<F>>();
 	};
-	const locals = <C>(made: C) => {
-		void made;
-		return expectTypeOf<CtxOf<C> extends { locals: infer L } ? L : never>();
-	};
 
 	test("is not what a before-load gives, or a load", () => {
-		given(before).toEqualTypeOf<{ a: number }>();
+		data(before).toEqualTypeOf<{ a: number }>();
 		data(load).toEqualTypeOf<{ b: string }>();
 	});
 
-	test("is the chain's, where a before-load returns it", () => {
-		const outer = chain<{ n: number }>().derive("locals", first(0, before));
-		locals(outer).toEqualTypeOf<{ a: number }>();
-
-		const inner = outer.refine(
-			"locals",
-			further(1, (ctx: { locals: { a: number } }) =>
-				ctx.locals.a ? fail(ctx, "gone", 410) : { b: "" },
-			),
-		);
-		locals(inner).toEqualTypeOf<{ a: number } & { b: string }>();
+	test("a before-load's hook leaves the chain's context as it was: what it returns is the loads', and no part of the context", () => {
+		const outer = chain<{ n: number }>();
+		const inner = chain<{ n: number }>().beforeHandler(serverBefore(0, before));
+		expectTypeOf<CtxOf<typeof inner>>().toEqualTypeOf<CtxOf<typeof outer>>();
+		expectTypeOf<CtxOf<typeof inner>>().not.toHaveProperty("locals");
 	});
 
 	test("that is a refusal has its status and its data, and is no data either", () => {
@@ -1233,7 +1411,7 @@ describe("in the types, a response", () => {
 		>();
 		expectTypeOf(refusal(404)).toEqualTypeOf<RefusalResponse<404, undefined>>();
 
-		given((ctx: { n: number }) =>
+		data(({ ctx }: { ctx: { n: number } }) =>
 			ctx.n ? refusal(401) : { a: 1 },
 		).toEqualTypeOf<{ a: number }>();
 		data((ctx: { n: number }) =>
@@ -1465,11 +1643,13 @@ describe("a page whose pattern ends in a rest", () => {
 		pattern: "/files{+path}",
 		page: {
 			default: (props) => h("main", null, `${props.before} ${props.path}`),
-			serverLoad: (ctx) => ({ path: ctx.params.path, before: ctx.locals.path }),
+			serverLoad: ({ ctx, locals }) => ({
+				path: ctx.params.path,
+				before: locals.path,
+			}),
 		},
-		chain: chain().derive(
-			"locals",
-			first(0, (ctx) => ({ path: ctx.params.path })),
+		chain: chain().beforeHandler(
+			serverBefore(0, ({ params }) => ({ path: params.path })),
 		),
 	};
 
@@ -1536,14 +1716,14 @@ describe("the paths under /_app that no page and no function has", () => {
 				pattern: "{+notFound}",
 				page: {
 					default: component,
-					serverLoad: (ctx) => ({ path: ctx.params.notFound }),
+					serverLoad: ({ ctx }) => ({ path: ctx.params.notFound }),
 				},
 			},
 			{
 				pattern: "/users/{id}",
 				page: {
 					default: component,
-					serverLoad: (ctx) => ({ id: ctx.params.id }),
+					serverLoad: ({ ctx }) => ({ id: ctx.params.id }),
 				},
 			},
 		);
@@ -1678,7 +1858,7 @@ describe("the head of a page", () => {
 		boundaryHead: ({ status }, { url }) => ({
 			title: `Refused ${status} at ${url.pathname}`,
 		}),
-		serverLoad: (ctx) => {
+		serverLoad: ({ ctx }) => {
 			if (ctx.request.headers.get("x-refuse")) return refused(403);
 			return { section: "s" };
 		},
@@ -1751,7 +1931,7 @@ describe("a page that the browser renders", () => {
 			boundaryHead: ({ status }: { status: number }) => ({
 				title: `No ${status}`,
 			}),
-			serverBeforeLoad(ctx: BaseContext) {
+			serverBeforeLoad({ ctx }: { ctx: BaseContext }) {
 				ran.push("before");
 				if (ctx.request.headers.get("x-go")) return redirect("/login");
 				if (!ctx.request.headers.get("x-user")) return refused(401, "login");
@@ -1759,10 +1939,10 @@ describe("a page that the browser renders", () => {
 			},
 		} as unknown as LayoutModule;
 		const module = {
-			serverLoad(ctx: { locals: { user: string } }) {
+			serverLoad({ locals }: { locals: { user: string } }) {
 				ran.push("load");
 				return loaded(
-					{ name: ctx.locals.user },
+					{ name: locals.user },
 					{ status: 203, headers: { "x-page": "inbox" } },
 				);
 			},
@@ -1774,7 +1954,7 @@ describe("a page that the browser renders", () => {
 			renderer: never,
 			layouts: [layout],
 			page: () => Promise.resolve(module),
-			chain: h0.derive("locals", first(0, layout.serverBeforeLoad!)),
+			chain: h0.beforeHandler(serverBefore(0, layout.serverBeforeLoad!)),
 			assets: [
 				() =>
 					Promise.resolve({
@@ -1972,7 +2152,7 @@ describe("a renderer", () => {
 							},
 							{
 								default: "Inner",
-								serverLoad: (ctx: any) =>
+								serverLoad: ({ ctx }: any) =>
 									ctx.request.headers.get("x-refuse") ? refused(403) : {},
 								...(inner && { renderOptions: inner }),
 							},
@@ -2065,7 +2245,7 @@ describe("a renderer", () => {
 						renderer,
 						page: {
 							default: "Old",
-							serverLoad: (ctx: any) =>
+							serverLoad: ({ ctx }: any) =>
 								ctx.params.id === "7" ? rewrite("/new") : {},
 						},
 					}),
@@ -2721,7 +2901,7 @@ describe("the nonce of a content security policy", () => {
 				{ tagName: "link", rel: "icon", href: "/icon.png" },
 			],
 		},
-		serverLoad: (ctx) => {
+		serverLoad: ({ ctx }) => {
 			if (ctx.request.headers.get("x-fail")) throw new Error("root");
 			return {};
 		},
@@ -2977,7 +3157,7 @@ describe("a slash at the end of the path", () => {
 		const seen: string[] = [];
 		const page: PageModule = {
 			...about,
-			serverLoad: (ctx) => void seen.push(ctx.params.rest),
+			serverLoad: ({ ctx }) => void seen.push(ctx.params.rest),
 		};
 		const { ask } = app({ pattern: "{+rest}", page });
 		for (const path of ["/a", "/a/", "/a//", "/a%2F/", "/", "//"]) {
@@ -3010,7 +3190,7 @@ describe("a page's data that the browser declined", () => {
 				id: 0,
 				page: {
 					default: () => h("main", null, "Thing"),
-					serverLoad: (ctx) => ({ thing: ctx.params.id }),
+					serverLoad: ({ ctx }) => ({ thing: ctx.params.id }),
 				},
 				chain: chain().beforeHandler(() => void ran.push("thing")),
 			},
@@ -3027,7 +3207,8 @@ describe("a page's data that the browser declined", () => {
 				id: 2,
 				page: {
 					default: () => h("main", null, "Nothing here"),
-					serverLoad: (ctx) => loaded({ at: ctx.params.rest }, { status: 404 }),
+					serverLoad: ({ ctx }) =>
+						loaded({ at: ctx.params.rest }, { status: 404 }),
 				},
 			},
 		);
@@ -3123,11 +3304,11 @@ describe("a before-load of both sides", () => {
 				if (how === "nothing") return;
 				return { cart: `${c.locals.user}'s cart` };
 			},
-			// A load of the server has nothing of them: they are no part of
-			// the request's context.
-			serverLoad(ctx: BaseContext & { locals?: object }) {
+			// A load of the server has nothing of them: its `locals` are what
+			// the before-loads of the server returned.
+			serverLoad({ locals }: { locals: object }) {
 				ran.push("inner load");
-				return { seen: ctx.locals === undefined };
+				return { seen: Object.keys(locals).length === 0 };
 			},
 		};
 		const item: PageModule = {
@@ -3293,7 +3474,7 @@ describe("a before-load of both sides", () => {
 		const inner: LayoutModule = {
 			default: (props) => h("section", null, props.children),
 			Boundary: (props) => h("p", { id: "inner-boundary" }, props.status),
-			serverBeforeLoad: (ctx: BaseContext) => {
+			serverBeforeLoad: ({ ctx }: { ctx: BaseContext }) => {
 				ran.push("server");
 				if (ctx.request.headers.get("x-user") === null) return refused(401);
 				return {};
@@ -3305,7 +3486,7 @@ describe("a before-load of both sides", () => {
 			page: { default: () => h("main", null, "page") },
 			chain: chain<BaseContext>()
 				.beforeHandler(entering(1))
-				.derive("locals", first(1, inner.serverBeforeLoad!)),
+				.beforeHandler(serverBefore(1, inner.serverBeforeLoad!)),
 		};
 		const { ask } = app(options);
 
@@ -3351,12 +3532,9 @@ describe("a load of both sides", () => {
 		const layout: LayoutModule = {
 			default: (props) =>
 				h("section", { id: "shop" }, `for ${props.user}`, props.children),
-			serverBeforeLoad: (ctx: BaseContext) => ({
-				user: ctx.request.headers.get("x-user"),
-			}),
-			load(c: LoadContext<{ id: string }, { locals: { user: string } }>) {
+			load(c: LoadContext<{ id: string }, { user: string }>) {
 				given.push(c);
-				return { user: c.ctx?.locals.user ?? "the browser" };
+				return { user: c.ctx?.user ?? "the browser" };
 			},
 		};
 		const item: PageModule = {
@@ -3377,9 +3555,8 @@ describe("a load of both sides", () => {
 			pattern: "/items/{id}",
 			layouts: [layout],
 			page: item,
-			chain: chain<BaseContext>().derive(
-				"locals",
-				first(0, layout.serverBeforeLoad!),
+			chain: chain<BaseContext>().derive("user", (ctx) =>
+				ctx.request.headers.get("x-user"),
 			),
 		};
 		return { given, options };
@@ -3406,7 +3583,7 @@ describe("a load of both sides", () => {
 		for (const c of given) {
 			expect(c.params).toEqual({ id: "7" });
 			expect(c.url.href).toBe("http://localhost/items/7?color=red");
-			expect(c.ctx.locals).toEqual({ user: "ada" });
+			expect(c.ctx.user).toBe("ada");
 			expect(c.ctx.request.path).toBe("/items/7");
 		}
 		// Each its own, as in the browser.

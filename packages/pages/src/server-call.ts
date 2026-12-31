@@ -179,7 +179,7 @@ function make(
 			const ctx = foundRequestContext();
 			if (!ctx) {
 				throw new Error(
-					"A query was called on the server without a request context. Call it as `query.run(ctx, input)`, with the context of a load function or a hook, or with `useRequestContext()` in a component. With `asyncContext()` of `@bartokjs/pages/async-context` before the pages, a plain call finds the context.",
+					"A query was called on the server without a request context. Call it as `query.run(c, input)` with the argument of a load function or of a before-load function, as `query.run(ctx, input)` with the context of a hook, or with `useRequestContext()` in a component. With `asyncContext()` of `@bartokjs/pages/async-context` before the pages, a plain call finds the context.",
 				);
 			}
 
@@ -199,13 +199,13 @@ function make(
 				input?: unknown,
 				options?: CallOptions,
 			) => {
-				// The context itself, or the argument of a `load` or of a
-				// `beforeLoad`, which has it.
+				// The context itself, or the argument of a load or of a
+				// before-load, which has it.
 				const ctx =
 					from && !("request" in from) ? from.ctx : (from as BaseContext);
 				if (!ctx) {
 					throw new Error(
-						"run() was called on the server without a request context. Pass the context of a `serverLoad` or a hook, the argument of a `load` or a `beforeLoad`, or `useRequestContext()` in a component.",
+						"run() was called on the server without a request context. Pass the argument of a load function or of a before-load function, the context of a hook, or `useRequestContext()` in a component.",
 					);
 				}
 

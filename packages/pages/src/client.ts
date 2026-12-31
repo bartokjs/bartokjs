@@ -64,8 +64,8 @@ export interface LoadContext<
 	 */
 	signal: AbortSignal | undefined;
 	/**
-	 * The request's context on the server, as the level's hooks and
-	 * before-load functions left it, and `undefined` in the browser. A
+	 * The request's context on the server, as the hooks of the level and
+	 * of the layouts outside it left it, and `undefined` in the browser. A
 	 * server query takes the whole argument, and then works on both sides:
 	 * `search.run(c, input)`.
 	 */

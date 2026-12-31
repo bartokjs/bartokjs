@@ -136,7 +136,7 @@ import { report, reportOf } from "./report.ts";
 
 type Level = Levels["report.page"];
 
-export function serverLoad(ctx: Level["ctx"]) {
+export function serverLoad({ ctx }: Level["serverLoad"]) {
   // Started and not awaited. A request for the page's data doesn't render
   // anything, so it starts nothing.
   if (!ctx.request.path.startsWith("/_app/data/")) {

@@ -9,6 +9,7 @@ import type {
 	ClientLoadContext,
 	LoadContext,
 } from "./client.ts";
+import type { ServerBeforeLoadContext, ServerLoadContext } from "./pages.ts";
 import type { RequestContext } from "./renderer.ts";
 import { showThrown, type Thrown } from "./thrown.ts";
 
@@ -265,10 +266,10 @@ export interface ServerQuery<Input = undefined, Data = unknown> {
 	 * `search.run(useRequestContext(), { text })`, or a load function, with
 	 * its own argument, `search.run(c, { text })`, as a `beforeLoad` does.
 	 *
-	 * On the server, `from` is the context of the request that is being
-	 * handled, from a hook, a `serverLoad`, or a renderer's
-	 * `useRequestContext()`, or the argument of a `load` or a `beforeLoad`,
-	 * which has that context. The call is a request into the app itself, without the
+	 * On the server, `from` is the argument of a load function or of a
+	 * before-load function, which has the context of the request that is
+	 * being handled, or that context itself, from a hook or a renderer's
+	 * `useRequestContext()`. The call is a request into the app itself, without the
 	 * network (Bartok's `selfFetch()`), with the user's cookies. So the
 	 * query's layouts guard it and its schema validates the argument, as for
 	 * a call from the browser, and the promise resolves and rejects in the
@@ -284,6 +285,8 @@ export interface ServerQuery<Input = undefined, Data = unknown> {
 	run(
 		from:
 			| RequestContext
+			| ServerLoadContext<any, any, any>
+			| ServerBeforeLoadContext<any, any, any>
 			| LoadContext<any, any, any>
 			| BeforeLoadContext<any, any, any>
 			| ClientLoadContext<any, any, any>

@@ -12,22 +12,30 @@ export function checks(
 	rest: Levels["[...rest].page"],
 ) {
 	// The outermost before-load has the hooks of the levels outside it, and
-	// makes the locals.
-	text(admin.before.site);
+	// no locals yet.
+	text(admin.serverBeforeLoad.ctx.site);
 	// @ts-expect-error There are no locals before it.
-	text(admin.before.locals);
-	text(admin.ctx.locals.user.name);
-	// @ts-expect-error What a level further in gives is not there.
-	text(admin.ctx.locals.org);
-	// @ts-expect-error Neither is a hook of a level further in.
+	text(admin.serverBeforeLoad.locals.user);
+	// @ts-expect-error A hook of a level further in is not there.
 	text(admin.ctx.region);
+	// @ts-expect-error What a before-load returns is no part of the context.
+	text(admin.ctx.locals);
 
 	// A before-load further in has its own level's hooks, and the locals as
 	// they are before it.
-	text(org.before.region, org.before.locals.user.name, org.before.params.org);
+	text(
+		org.serverBeforeLoad.ctx.region,
+		org.serverBeforeLoad.locals.user.name,
+		org.serverBeforeLoad.params.org,
+	);
 	// @ts-expect-error What it gives itself is not there yet.
-	text(org.before.locals.org);
-	text(org.ctx.locals.org.owner, org.ctx.locals.user.name);
+	text(org.serverBeforeLoad.locals.org);
+	// A load has what the before-loads gave, its own level's too, beside
+	// the context.
+	text(org.serverLoad.locals.org.owner, org.serverLoad.locals.user.name);
+	text(org.serverLoad.ctx.region, org.serverLoad.params.org);
+	// @ts-expect-error The context has none of it.
+	text(org.ctx.locals);
 
 	// A level's props are its own data, and that of the levels outside it.
 	text(org.props.orgName, org.props.title);
@@ -37,8 +45,10 @@ export function checks(
 	orgPage.props.since.getTime();
 
 	// A page has its own hooks and all the parameters of its path.
-	text(member.ctx.stamp, member.ctx.site, member.ctx.locals.org.region);
+	text(member.ctx.stamp, member.ctx.site);
+	text(member.serverLoad.ctx.stamp, member.serverLoad.locals.org.region);
 	text(member.ctx.params.org, member.ctx.params.id);
+	text(member.serverLoad.params.org, member.serverLoad.params.id);
 	// @ts-expect-error Not a parameter of the path.
 	text(member.ctx.params.user);
 	// @ts-expect-error Another page's hook.
@@ -48,9 +58,9 @@ export function checks(
 
 	// What the app has before the pages is there at every level, before
 	// the level's own hooks too.
-	text(admin.before.tenant, org.ctx.tenant, member.ctx.tenant, rest.ctx.tenant);
+	text(admin.ctx.tenant, org.ctx.tenant, member.ctx.tenant, rest.ctx.tenant);
 	// @ts-expect-error The app said nothing of this.
 	text(rest.ctx.session);
 	// @ts-expect-error No before-load is outside this page.
-	text(rest.ctx.locals);
+	text(rest.serverLoad.locals.user);
 }

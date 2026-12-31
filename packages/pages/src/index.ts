@@ -17,8 +17,6 @@ export {
 export {
 	dataPath,
 	entering,
-	first,
-	further,
 	LIST_HEADERS,
 	localizedPages,
 	mutations,
@@ -26,6 +24,7 @@ export {
 	queries,
 	pagePathOf,
 	reserved,
+	serverBefore,
 	type BoundaryHead,
 	type BoundaryProps,
 	type CtxOf,
@@ -34,6 +33,8 @@ export {
 	type PageModule,
 	type PageOptions,
 	type RenderOptionsOf,
+	type ServerBeforeLoadContext,
+	type ServerLoadContext,
 	type Within,
 } from "./pages.ts";
 export type {

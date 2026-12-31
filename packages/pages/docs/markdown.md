@@ -44,9 +44,9 @@ import type { Levels } from "../../routes.gen.ts";
 
 type Level = Levels["docs/[...path].page"];
 
-export async function serverLoad(ctx: Level["ctx"]) {
+export async function serverLoad({ params }: Level["serverLoad"]) {
   // For `/docs/guide/routes`, `path` is `/guide/routes`.
-  const article = await articleAt(ctx.params.path);
+  const article = await articleAt(params.path);
   if (!article) return refused(404);
 
   return { title: article.title, body: markup(article.html) };

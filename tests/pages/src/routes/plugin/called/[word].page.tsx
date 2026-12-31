@@ -47,7 +47,7 @@ const say = (echo: Echo) =>
 
 // A load calls the query with its own context: for a document, and for
 // the page's data after a navigation.
-export async function serverLoad(ctx: Level["ctx"]) {
+export async function serverLoad({ ctx }: Level["serverLoad"]) {
 	return { loaded: await echo.run(ctx, { text: "loaded" }) };
 }
 

@@ -4,10 +4,11 @@
 import { chain, plugin, type PathParams } from "bartokjs";
 import {
 	entering,
-	first,
-	further,
 	page,
 	reserved,
+	serverBefore,
+	type ServerBeforeLoadContext,
+	type ServerLoadContext,
 	type CtxOf,
 	type DataOf,
 	type HeadOf,
@@ -34,36 +35,37 @@ import type * as p3 from "./routes/[...rest].page.ts";
 type Outside = CtxOf<typeof outside>;
 const base = chain<Outside>().use(hooks0);
 const hl0 = chain<Within<"/"> & Outside>().use(base).use(l0.serverHooks);
-const cl1 = chain<Within<"/admin/{org}"> & Outside>().use(hl0).derive("locals", first(1, l1.serverBeforeLoad));
+const cl1 = chain<Within<"/admin/{org}"> & Outside>().use(hl0).beforeHandler(serverBefore(1, l1.serverBeforeLoad));
 const hl2 = chain<Within<"/admin/{org}"> & Outside>().use(cl1).beforeHandler(entering(2)).use(l2.serverHooks);
-const cl2 = hl2.refine("locals", further(2, l2.serverBeforeLoad));
+const cl2 = hl2.beforeHandler(serverBefore(2, l2.serverBeforeLoad));
 const hp2 = chain<Within<"/admin/{org}/members/{id}"> & Outside>().use(cl2).beforeHandler(entering(3)).use(p2.serverHooks);
 
 /**
  * The types of each page and layout: the context that its hooks start from
- * (`chain<Levels["layout"]["outside"]>()`), the context of its before-load
- * and of its load, its component's props, and its `head`.
+ * (`chain<Levels["layout"]["outside"]>()`), the context after them (`ctx`),
+ * the argument of each load function and before-load function that it has,
+ * by the function's name, its component's props, and its `head`.
  */
 export interface Levels {
 	"layout": {
 		outside: CtxOf<typeof base> & { params: PathParams<"/"> };
-		before: CtxOf<typeof hl0> & { params: PathParams<"/"> };
 		ctx: CtxOf<typeof hl0> & { params: PathParams<"/"> };
 		props: typeof l0.common;
 		head: HeadOf<Levels["layout"]["props"], PathParams<"/">>;
 	};
 	"admin/layout": {
 		outside: CtxOf<typeof hl0> & { params: PathParams<"/admin/{org}"> };
-		before: CtxOf<typeof hl0> & { params: PathParams<"/admin/{org}"> };
-		ctx: CtxOf<typeof cl1> & { params: PathParams<"/admin/{org}"> };
+		ctx: CtxOf<typeof hl0> & { params: PathParams<"/admin/{org}"> };
 		props: Levels["layout"]["props"];
+		serverBeforeLoad: ServerBeforeLoadContext<PathParams<"/admin/{org}">, Levels["admin/layout"]["ctx"], {}>;
 		head: HeadOf<Levels["admin/layout"]["props"], PathParams<"/admin/{org}">>;
 	};
 	"admin/[org]/layout": {
 		outside: CtxOf<typeof cl1> & { params: PathParams<"/admin/{org}"> };
-		before: CtxOf<typeof hl2> & { params: PathParams<"/admin/{org}"> };
-		ctx: CtxOf<typeof cl2> & { params: PathParams<"/admin/{org}"> };
+		ctx: CtxOf<typeof hl2> & { params: PathParams<"/admin/{org}"> };
 		props: Levels["admin/layout"]["props"] & DataOf<typeof l2.serverLoad>;
+		serverBeforeLoad: ServerBeforeLoadContext<PathParams<"/admin/{org}">, Levels["admin/[org]/layout"]["ctx"], DataOf<typeof l1.serverBeforeLoad>>;
+		serverLoad: ServerLoadContext<PathParams<"/admin/{org}">, Levels["admin/[org]/layout"]["ctx"], DataOf<typeof l1.serverBeforeLoad> & DataOf<typeof l2.serverBeforeLoad>>;
 		head: HeadOf<Levels["admin/[org]/layout"]["props"], PathParams<"/admin/{org}">>;
 	};
 	"(home).page": {
@@ -76,18 +78,21 @@ export interface Levels {
 		outside: CtxOf<typeof cl2> & { params: PathParams<"/admin/{org}"> };
 		ctx: CtxOf<typeof cl2> & { params: PathParams<"/admin/{org}"> };
 		props: Levels["admin/[org]/layout"]["props"] & DataOf<typeof p1.serverLoad>;
+		serverLoad: ServerLoadContext<PathParams<"/admin/{org}">, Levels["admin/[org]/(org).page"]["ctx"], DataOf<typeof l1.serverBeforeLoad> & DataOf<typeof l2.serverBeforeLoad>>;
 		head: HeadOf<Levels["admin/[org]/(org).page"]["props"], PathParams<"/admin/{org}">>;
 	};
 	"admin/[org]/members/[id].page": {
 		outside: CtxOf<typeof cl2> & { params: PathParams<"/admin/{org}/members/{id}"> };
 		ctx: CtxOf<typeof hp2> & { params: PathParams<"/admin/{org}/members/{id}"> };
 		props: Levels["admin/[org]/layout"]["props"] & DataOf<typeof p2.serverLoad>;
+		serverLoad: ServerLoadContext<PathParams<"/admin/{org}/members/{id}">, Levels["admin/[org]/members/[id].page"]["ctx"], DataOf<typeof l1.serverBeforeLoad> & DataOf<typeof l2.serverBeforeLoad>>;
 		head: HeadOf<Levels["admin/[org]/members/[id].page"]["props"], PathParams<"/admin/{org}/members/{id}">>;
 	};
 	"[...rest].page": {
 		outside: CtxOf<typeof hl0> & { params: PathParams<"{+rest}"> };
 		ctx: CtxOf<typeof hl0> & { params: PathParams<"{+rest}"> };
 		props: Levels["layout"]["props"] & DataOf<typeof p3.serverLoad>;
+		serverLoad: ServerLoadContext<PathParams<"{+rest}">, Levels["[...rest].page"]["ctx"], {}>;
 		head: HeadOf<Levels["[...rest].page"]["props"], PathParams<"{+rest}">>;
 	};
 }

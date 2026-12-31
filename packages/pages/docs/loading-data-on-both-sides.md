@@ -47,11 +47,10 @@ export default function LinkPage(props: Level["props"]) {
 - **`params`**: the page's path parameters, already percent-decoded.
 - **`url`**: the page's URL, as a `URL`.
 - **`signal`**: In the browser, it's aborted when the page isn't going to be shown after all. On the server, it's the request's signal (`ctx.request.abortSignal`), which is `undefined` on a platform that doesn't report that the client disconnected.
-- **`ctx`**: the request's context on the server, and `undefined` in the browser. It's the `ctx` that a `serverLoad` gets, with the request (`c.ctx?.request`) and everything that the hooks and the before-load functions of the levels added, such as `c.ctx?.locals` under a layout with a `serverBeforeLoad`.
-
+- **`ctx`**: the request's context on the server, and `undefined` in the browser. It's the `ctx` that a `serverLoad` gets, with the request (`c.ctx?.request`) and everything that the hooks of the level and of the layouts outside it added.
 - **`locals`**: what the `beforeLoad`s of the layouts around the level returned. See [A before-load function on both sides](#a-before-load-function-on-both-sides).
 
-It has no `serverData()`. The return value of a layout's `clientBeforeLoad` goes to the `clientLoad`s under it, and not to a `load`.
+These are the names that a `serverLoad`'s argument has, where `ctx` is always there, and a `clientLoad`'s, which has no `ctx`. So a function moves between the three exports with few changes. A `load` has no `serverData()`. The return value of a layout's `serverBeforeLoad` goes to the `serverLoad`s under it, and that of a `clientBeforeLoad` to the `clientLoad`s, and neither goes to a `load`.
 
 `ctx` shows which side the function runs on, for the few lines that differ:
 
@@ -115,7 +114,7 @@ export function load(c: Level["load"]) {
 - **For a document, `beforeLoad` runs on the server**, after the hooks and the `serverBeforeLoad`s of all the page's levels, and before any load function. **For a navigation, it runs in the browser**, before any load function and before the request for the page's data. The browser also runs it for a refetch and after a form that the browser's script submitted. It doesn't run again when the browser hydrates the page.
 - **The `beforeLoad`s of a page's layouts run one after the other**, from the outermost layout inward. The load functions start when the last one has returned.
 - **Its return value is in `locals`**, for the `beforeLoad`s of the layouts further in, and for every `load` from its own layout inward. Nothing serializes the value, so it can be anything: The `load`s that receive it run on the same side.
-- **A `serverLoad` and a `clientLoad` don't receive it.** For a navigation, the server didn't run the function, and for a document, the browser didn't. `ctx.locals` has what the `serverBeforeLoad`s returned, and a `clientLoad`'s `locals` have what the `clientBeforeLoad`s returned.
+- **A `serverLoad` and a `clientLoad` don't receive it.** For a navigation, the server didn't run the function, and for a document, the browser didn't. A `serverLoad`'s `locals` have what the `serverBeforeLoad`s returned, and a `clientLoad`'s `locals` have what the `clientBeforeLoad`s returned.
 - **It can return `redirect()`, `refused()`, `NO_MATCH`, and `rewrite()`.** `refused()`, or an error that it throws, is a failure of the layout's level: The levels from it inward load nothing, and the outer layouts are shown with their data. In the browser, it returns before the request for the page's data is sent, so the server receives no request for a page that isn't shown. See [Declining a page and rewriting in the browser](loading-data-in-the-browser.md#declining-a-page-and-rewriting-in-the-browser) for what the browser does after a `NO_MATCH` or a rewrite. A `beforeLoad` that returns a response fails on the server with an error that says so, as a `load` does.
 - **Its argument** (`Levels["…"]["beforeLoad"]`) has what a `load`'s argument has: `params`, `url`, `signal`, `ctx`, and `locals`, with what the outer layouts' `beforeLoad`s returned. A server query's `run()` accepts it, as above.
 - **`beforeLoad` must be the only before-load function of its layout.** A layout that exports `beforeLoad` and a `serverBeforeLoad` or a `clientBeforeLoad` fails the build. The other layouts of the same page can have any of the three, and the layout itself can have hooks and any load function.
@@ -125,7 +124,7 @@ export function load(c: Level["load"]) {
 
 ## A guard on the server
 
-A level's `serverHooks` and a layout's `serverBeforeLoad` run before the `load` of a document, as they do before a `serverLoad`. What they add is in `c.ctx`.
+A level's `serverHooks` and a layout's `serverBeforeLoad` run before the `load` of a document, as they do before a `serverLoad`. What the hooks add is in `c.ctx`. What a `serverBeforeLoad` returns is for the `serverLoad`s alone, so a value that a `load` reads on the server comes from a hook.
 
 For a navigation, the browser requests the page's data when a level has such server code, and runs the `load` at the same time. When the server responds with a redirect or a refusal, the browser acts on that response, and the `load`'s return value is discarded. So a guard still decides whether the page is shown.
 

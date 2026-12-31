@@ -8,7 +8,7 @@ export function serverLoad() {
 
 // The shell has the server's data, and this runs with it before the page
 // is rendered for the first time: there is nothing to take over.
-export async function clientLoad(context: Level["client"]) {
+export async function clientLoad(context: Level["clientLoad"]) {
 	return {
 		...(await context.serverData()),
 		stored: localStorage.getItem("client-load") ?? "nothing",

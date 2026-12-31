@@ -12,7 +12,7 @@ export const head: Level["head"] = { title: "A query that streams" };
 // while it is asked, and a part of the page waits for it. The client is the
 // request's, which the plugin's hooks made. For a document alone: the
 // browser asks for the query itself after a navigation.
-export function serverLoad(ctx: Level["ctx"]) {
+export function serverLoad({ ctx }: Level["serverLoad"]) {
 	if (!ctx.request.path.startsWith("/_app/data/")) {
 		// Where the tests cannot be heard (`hold.ts`).
 		const limit = ctx.request.adapter.name === "fastly" ? 3_000 : undefined;

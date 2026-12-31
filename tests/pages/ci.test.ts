@@ -3888,6 +3888,34 @@ function suite(renderer: string, mode: Mode) {
 				expect(errors).toEqual([]);
 			});
 
+			test("a load of the server is given its own level's locals and the page's address, for a document and for a navigation", async () => {
+				const given = [
+					// The layout further in gave another `tenant`, which the
+					// outer layout's load has nothing of.
+					'The outer layout was given {"tenant":"outer","plan":"free"}</p>',
+					"The inner layout was given inner, under outer, free</p>",
+					// The page's own address, and not that of its data.
+					"The page was given acme of the inner tenant at /given/acme?tab=members</p>",
+					"No locals on the context</p>",
+				];
+
+				const { html } = await read("/given/acme?tab=members");
+				const text = html.replaceAll("&quot;", '"');
+				for (const line of given) expect(text).toContain(line);
+
+				await open("/given");
+				await mark();
+				await page.locator("#to-given-org").click();
+				await sees("The organization ACME");
+				const shown = await page.locator("body").innerHTML();
+				for (const line of given) {
+					expect(shown.replaceAll("&quot;", '"')).toContain(line);
+				}
+
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
 			// Of Bartok itself the browser has `NO_MATCH`, and the route
 			// matcher in a file that is loaded when a page first declines.
 			test.runIf(!dev)(

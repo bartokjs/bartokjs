@@ -1,7 +1,9 @@
 import { loaded } from "@bartokjs/pages";
 import type { Levels } from "../../routes.react.gen.ts";
 
-export function serverLoad(ctx: Levels["status/(status).page"]["ctx"]) {
+export function serverLoad({
+	ctx,
+}: Levels["status/(status).page"]["serverLoad"]) {
 	return loaded(
 		{},
 		{

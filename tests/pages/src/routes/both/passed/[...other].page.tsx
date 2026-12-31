@@ -5,7 +5,7 @@ type Level = Levels["both/passed/[...other].page"];
 
 // The next page at every path under the folder, with data of the server:
 // what the browser asks for after another page declined there.
-export function serverLoad(ctx: Level["ctx"]) {
+export function serverLoad({ ctx }: Level["serverLoad"]) {
 	return loaded(
 		{ other: ctx.params.other, query: ctx.request.queryString },
 		{ status: 404 },

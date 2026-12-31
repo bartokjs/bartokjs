@@ -53,13 +53,13 @@ export default function Layout(props: { children: ReactNode }) {
 }
 ```
 
-- **The server renders each page at its addresses.** `about.page.tsx` responds at `/en/about` with `ctx.params.lang` as `en`, and at `/es/acerca-de` with `es`. The page doesn't respond at its own path, `/es/about`, because the Spanish page has another address. See [Localized routes](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md) in Bartok's reference for the ways to define addresses, such as a domain for each language.
+- **The server renders each page at its addresses.** `about.page.tsx` responds at `/en/about` with the `lang` parameter as `en`, and at `/es/acerca-de` with `es`. The page doesn't respond at its own path, `/es/about`, because the Spanish page has another address. See [Localized routes](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/localized-routes.md) in Bartok's reference for the ways to define addresses, such as a domain for each language.
 - **Every language has a prefix**, which is the language's tag by default: `/en` and `/es`. No page is at `/`, so `root` redirects a request for `/` to the home page in the visitor's language. See [Redirecting to the visitor's language](#redirecting-to-the-visitors-language) for the redirect, and [A default language without a prefix](#a-default-language-without-a-prefix) for a site with `/about` and `/es/acerca-de`.
 - **The 404 page goes in the language folder**, as `[lang]/[...notFound].page.tsx`. It then has the folder's layout and an address in each language. See [The 404 page](#the-404-page) for the page, and for the paths without a language.
 - **A language's key is its tag**: the value of `lang`, the default prefix, and the tag that a browser's `Accept-Language` is matched against. Use a tag without a region, `pt`, unless the site has two regions of one language. A browser that asks for `pt-BR` alone gets `pt`, and doesn't get `pt-PT`. The document's `lang` attribute can be more exact than the key: A site with the key `pt` and European Portuguese texts can set `lang="pt-PT"` from a table of its own.
 - **A key of `paths` is a page's path without the language**, with its parameters in braces: `/about` for `[lang]/about.page.tsx`, and `/products/{id}` for `[lang]/products/[id].page.tsx`. A page without an entry keeps its path: `[lang]/contact.page.tsx` is at `/es/contact`.
 - **The browser finds a page at the same addresses.** A link to `/es/acerca-de` navigates without loading a document. A link to the page's own path, `/es/about`, shows [the 404 page](#the-404-page), as a request for that path does.
-- **The language is a path parameter, so no load function returns it.** A `head` function receives the parameters, a component reads them with `useParams()`, and a load function has them in `ctx.params`. A layout with a `serverLoad` that only returned the language would make the browser request data for every page under it.
+- **The language is a path parameter, so no load function returns it.** A `head` function receives the parameters, a component reads them with `useParams()`, and a load function has them in its argument's `params`. A layout with a `serverLoad` that only returned the language would make the browser request data for every page under it.
 - **Create links with `site.href()`**, in a component or in a load function. `site.alternates()` returns a page's address in every language. See [A language switcher](#a-language-switcher) for a component that uses it.
 - **`addresses<Pattern>(…)` limits the patterns to the pages' own.** `Pattern` is a type from the generated routes, the union of the pages' patterns: `import type { Pattern } from "./routes.gen.ts"` in the addresses' module. A pattern that no page has is then a type error in `site.href()` and `site.alternates()`.
 - **A component that takes a pattern as a prop needs a narrower type**, when it calls `site.href(pattern, { lang })`: `Pattern` also has the pages with another parameter, and a catch-all page. This type has the patterns whose only parameter is the language, with `PathParams` from `bartokjs`: `type LangOnly = { [P in Pattern]: keyof PathParams<P> extends "lang" ? P : never }[Pattern]`.
@@ -82,8 +82,8 @@ import type { Levels } from "../../../routes.gen.ts";
 
 type Level = Levels["[lang]/products/[id].page"];
 
-export function serverLoad(ctx: Level["ctx"]) {
-  const { id } = ctx.params;
+export function serverLoad({ params }: Level["serverLoad"]) {
+  const { id } = params;
   return {
     id,
     links: site.hreflang("/{lang}/products/{id}", "https://example.com", {
@@ -292,7 +292,7 @@ export const serverHooks = chain<Level["outside"]>().derive("lang", (ctx) =>
 );
 ```
 
-- **`ctx.lang` has the type `Language`** in every load function and server function under the folder. `ctx.params.lang` is still a `string`.
+- **`ctx.lang` has the type `Language`** in every `serverLoad` and server function under the folder. `ctx.params.lang` is still a `string`.
 - **The hook never refuses a page.** It refuses a call with a `lang` that isn't a language, with the status 404.
 - **In a chain with other hooks, the language comes first**: `chain<Level["outside"]>().derive("lang", …).derive("user", …)`. A forged call is then refused before the next hook reads the session.
 - **A hook makes every page under the layout request its data** when the browser navigates to it, and a static site gets a data file for each page. An app without server functions under `[lang]` doesn't need the hook.

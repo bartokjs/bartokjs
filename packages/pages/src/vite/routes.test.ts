@@ -329,23 +329,25 @@ describe("the file of the routes", () => {
 			[
 				`\t"layout": {`,
 				`\t\toutside: CtxOf<typeof base> & { params: PathParams<"/inbox/{box}"> };`,
-				`\t\tbefore: CtxOf<typeof base> & { params: PathParams<"/inbox/{box}"> };`,
 				`\t\tctx: CtxOf<typeof base> & { params: PathParams<"/inbox/{box}"> };`,
 				`\t\tprops: ({} | DataOf<typeof l0.clientLoad>);`,
 				// A before-load has the locals of the layouts outside, and a
 				// load its own level's too.
-				`\t\tclientBefore: ClientBeforeLoadContext<PathParams<"/inbox/{box}">, {}>;`,
-				`\t\tclient: ClientLoadContext<PathParams<"/inbox/{box}">, {}, DataOf<typeof l0.clientBeforeLoad>>;`,
+				`\t\tclientBeforeLoad: ClientBeforeLoadContext<PathParams<"/inbox/{box}">, {}>;`,
+				`\t\tclientLoad: ClientLoadContext<PathParams<"/inbox/{box}">, {}, DataOf<typeof l0.clientBeforeLoad>>;`,
 			].join("\n"),
 		);
 		expect(code).toContain(
 			[
 				`\t\tprops: Levels["layout"]["props"] & (DataOf<typeof p0.serverLoad> | DataOf<typeof p0.clientLoad>);`,
-				`\t\tclient: ClientLoadContext<PathParams<"/inbox/{box}">, DataOf<typeof p0.serverLoad>, DataOf<typeof l0.clientBeforeLoad>>;`,
+				// The server's load has the server's locals, of which there are
+				// none here.
+				`\t\tserverLoad: ServerLoadContext<PathParams<"/inbox/{box}">, Levels["inbox/[box].page"]["ctx"], {}>;`,
+				`\t\tclientLoad: ClientLoadContext<PathParams<"/inbox/{box}">, DataOf<typeof p0.serverLoad>, DataOf<typeof l0.clientBeforeLoad>>;`,
 			].join("\n"),
 		);
 		expect(code).toContain(
-			`\t\tprops: DataOf<typeof p1.serverLoad>;\n\t\thead`,
+			`\t\tprops: DataOf<typeof p1.serverLoad>;\n\t\tserverLoad: ServerLoadContext<PathParams<"/plain">, Levels["plain.page"]["ctx"], {}>;\n\t\thead`,
 		);
 		expect(code).toMatch(
 			/type ClientBeforeLoadContext,\n\ttype ClientLoadContext,/,
@@ -370,6 +372,9 @@ describe("the file of the routes", () => {
 		expect(code).toContain(
 			[
 				`\t\tprops: DataOf<typeof l0.load>;`,
+				// A before-load of the server stands beside it. What that
+				// returns is no part of the load's `locals`.
+				`\t\tserverBeforeLoad: ServerBeforeLoadContext<PathParams<"/shop/{item}">, Levels["shop/layout"]["ctx"], {}>;`,
 				`\t\tload: LoadContext<PathParams<"/shop/{item}">, Levels["shop/layout"]["ctx"]>;`,
 			].join("\n"),
 		);
@@ -424,15 +429,15 @@ describe("the file of the routes", () => {
 		// its level has none of its own either: those are the browser's.
 		expect(code).toContain(
 			[
-				`\t\tbeforeLoad: BeforeLoadContext<PathParams<"/">, Levels["layout"]["before"], {}>;`,
-				`\t\tclient: ClientLoadContext<PathParams<"/">, {}, {}>;`,
+				`\t\tbeforeLoad: BeforeLoadContext<PathParams<"/">, Levels["layout"]["ctx"], {}>;`,
+				`\t\tclientLoad: ClientLoadContext<PathParams<"/">, {}, {}>;`,
 			].join("\n"),
 		);
 		// One further in has the outer one's, and its level's load its own
 		// too.
 		expect(code).toContain(
 			[
-				`\t\tbeforeLoad: BeforeLoadContext<PathParams<"/shop/{item}">, Levels["shop/layout"]["before"], DataOf<typeof l0.beforeLoad>>;`,
+				`\t\tbeforeLoad: BeforeLoadContext<PathParams<"/shop/{item}">, Levels["shop/layout"]["ctx"], DataOf<typeof l0.beforeLoad>>;`,
 				`\t\tload: LoadContext<PathParams<"/shop/{item}">, Levels["shop/layout"]["ctx"], DataOf<typeof l0.beforeLoad> & DataOf<typeof l1.beforeLoad>>;`,
 			].join("\n"),
 		);
@@ -982,6 +987,7 @@ describe("the file of the routes", () => {
 				`\t\toutside: CtxOf<typeof base> & { params: PathParams<"/a"> };`,
 				`\t\tctx: CtxOf<typeof base> & { params: PathParams<"/a"> };`,
 				`\t\tprops: DataOf<typeof p1.serverLoad>;`,
+				`\t\tserverLoad: ServerLoadContext<PathParams<"/a">, Levels["a.page"]["ctx"], {}>;`,
 				`\t\thead: HeadOf<Levels["a.page"]["props"], PathParams<"/a">>;`,
 				`\t};`,
 			].join("\n"),
@@ -1109,10 +1115,10 @@ describe("the file of the routes", () => {
 		);
 
 		expect(code).toContain(
-			`const cl0 = chain<Within<"/orgs/{org}">>().derive("locals", first(0, l0.serverBeforeLoad));`,
+			`const cl0 = chain<Within<"/orgs/{org}">>().beforeHandler(serverBefore(0, l0.serverBeforeLoad));`,
 		);
 		expect(code).toContain(
-			`\t\tbefore: CtxOf<typeof base> & { params: PathParams<"/orgs/{org}"> };`,
+			`\t\tserverBeforeLoad: ServerBeforeLoadContext<PathParams<"/orgs/{org}">, Levels["orgs/[org]/layout"]["ctx"], {}>;`,
 		);
 	});
 
@@ -1144,14 +1150,14 @@ describe("the file of the routes", () => {
 			[
 				`\t"layout": {`,
 				`\t\toutside: CtxOf<typeof base> & { params: PathParams<"/orgs/{org}/members/{id}"> };`,
-				`\t\tbefore: CtxOf<typeof hl0> & { params: PathParams<"/orgs/{org}/members/{id}"> };`,
+				`\t\tctx: CtxOf<typeof hl0> & { params: PathParams<"/orgs/{org}/members/{id}"> };`,
 			].join("\n"),
 		);
 		expect(code).toContain(
 			[
 				`\t"orgs/[org]/layout": {`,
 				`\t\toutside: CtxOf<typeof cl0> & { params: PathParams<"/orgs/{org}/members/{id}"> };`,
-				`\t\tbefore: CtxOf<typeof hl1> & { params: PathParams<"/orgs/{org}/members/{id}"> };`,
+				`\t\tctx: CtxOf<typeof hl1> & { params: PathParams<"/orgs/{org}/members/{id}"> };`,
 			].join("\n"),
 		);
 		expect(code).toContain(
@@ -1186,10 +1192,10 @@ describe("the file of the routes", () => {
 		);
 
 		expect(code).toContain(
-			`const cl0 = chain<Within<"/{lang}">>().derive("locals", first(0, l0.serverBeforeLoad));`,
+			`const cl0 = chain<Within<"/{lang}">>().beforeHandler(serverBefore(0, l0.serverBeforeLoad));`,
 		);
 		expect(code).toContain(
-			`\t\tbefore: CtxOf<typeof base> & { params: PathParams<"/{lang}"> };`,
+			`\t\tserverBeforeLoad: ServerBeforeLoadContext<PathParams<"/{lang}">, Levels["[lang]/layout"]["ctx"], {}>;`,
 		);
 		expect(code).toContain(
 			`\t\thead: HeadOf<Levels["[lang]/layout"]["props"], PathParams<"/{lang}">>;`,
@@ -1744,7 +1750,9 @@ describe("the fixture's routes", () => {
 		);
 
 		// The hooks are in the types of every level, from its before-load on.
-		expectTypeOf<Levels["admin/layout"]["before"]["plugged"]>().toBeString();
+		expectTypeOf<
+			Levels["admin/layout"]["serverBeforeLoad"]["ctx"]["plugged"]
+		>().toBeString();
 		expectTypeOf<Levels["(home).page"]["ctx"]["plugged"]>().toBeString();
 	});
 
@@ -3061,7 +3069,7 @@ describe("in Vite", () => {
 			// The layout's before-load is in the chain, and the page's load in
 			// its types: with a load, its module is imported for them.
 			expect(code).toMatch(
-				/const cl1 = .*\.derive\("locals", first\(1, l1\.serverBeforeLoad\)\);/,
+				/const cl1 = .*\.beforeHandler\(serverBefore\(1, l1\.serverBeforeLoad\)\);/,
 			);
 			const name =
 				/import type \* as (p\d+) from ".\/routes\/docs\/\(docs\)\.page\.mdx";/.exec(

@@ -28,10 +28,12 @@ import { redirect, refused } from "./outcome.ts";
 import { refusal } from "./refusal.ts";
 import {
 	entering,
-	first,
 	mutations,
 	queries,
+	serverBefore,
 	type CallsOptions,
+	type ServerBeforeLoadContext,
+	type ServerLoadContext,
 } from "./pages.ts";
 import { requestContextFrom } from "./request-context.ts";
 import { FORMS_EXPORT } from "./server-form.ts";
@@ -430,10 +432,9 @@ describe("a query", () => {
 			...app({
 				queries: true,
 				prefix: "/orgs/{org}",
-				chain: chain().derive(
-					"locals",
-					first(0, (ctx: any) =>
-						ctx.params.org === "closed" ? refused(403, "Closed") : {},
+				chain: chain().beforeHandler(
+					serverBefore(0, ({ params }: any) =>
+						params.org === "closed" ? refused(403, "Closed") : {},
 					),
 				),
 				load: named({ f1: find, n1: now }),
@@ -637,10 +638,9 @@ describe("a query that the server calls", () => {
 										ctx.request.headers.get("cookie") ?? "",
 									)?.[1],
 							)
-							.derive(
-								"locals",
-								first(0, (ctx: any) =>
-									ctx.params.org === "closed" ? refused(403, "Closed") : {},
+							.beforeHandler(
+								serverBefore(0, ({ params }: any) =>
+									params.org === "closed" ? refused(403, "Closed") : {},
 								),
 							),
 						load: named({ f1: find }),
@@ -907,9 +907,11 @@ describe("a query that the server calls", () => {
 	test("has `run()` in its type, and a mutation has not", () => {
 		const find = serverQuery(Search, () => ({ found: 1 }));
 		// A request's context, the argument of a load or of a before-load
-		// of both sides, or nothing.
+		// of either side, or nothing.
 		type From =
 			| BaseContext
+			| ServerLoadContext<any, any, any>
+			| ServerBeforeLoadContext<any, any, any>
 			| LoadContext<any, any, any>
 			| BeforeLoadContext<any, any, any>
 			| ClientLoadContext<any, any, any>
@@ -934,11 +936,12 @@ describe("a query that the server calls", () => {
 
 describe("a mutation behind layouts", () => {
 	// A folder of an organisation: a hook that knows who asks, and a
-	// before-load that lets members in.
-	function org(member: (ctx: any) => unknown) {
+	// before-load that lets members in. What the before-load returns is the
+	// loads', and no part of the context that the mutation has.
+	function org(member: (c: any) => unknown) {
 		const seen: unknown[] = [];
 		const rename = serverMutation(Rename, (ctx: any, input) => {
-			seen.push([ctx.params.org, ctx.user, ctx.locals.role, input.name]);
+			seen.push([ctx.params.org, ctx.user, "locals" in ctx, input.name]);
 			return { org: ctx.params.org };
 		});
 
@@ -948,7 +951,7 @@ describe("a mutation behind layouts", () => {
 				prefix: "/orgs/{org}",
 				chain: chain()
 					.derive("user", (ctx: any) => ctx.request.headers.get("x-user"))
-					.derive("locals", first(0, member)),
+					.beforeHandler(serverBefore(0, member)),
 				load: named({ r1: rename }),
 			}),
 		};
@@ -967,7 +970,7 @@ describe("a mutation behind layouts", () => {
 			ok: true,
 			data: { org: "a/b" },
 		});
-		expect(seen).toEqual([["a/b", "ada", "owner", "Ada"]]);
+		expect(seen).toEqual([["a/b", "ada", false, "Ada"]]);
 	});
 
 	test("is at one address, which says nothing of where it is", async () => {
@@ -1005,8 +1008,8 @@ describe("a mutation behind layouts", () => {
 
 	test("is refused before anything runs for parameters that no page has", async () => {
 		const ran: unknown[] = [];
-		const { call, seen } = org((ctx) => {
-			ran.push(ctx.params);
+		const { call, seen } = org(({ params }) => {
+			ran.push(params);
 			return {};
 		});
 

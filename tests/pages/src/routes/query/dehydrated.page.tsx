@@ -14,7 +14,7 @@ type Level = Levels["query/dehydrated.page"];
 
 // TanStack Query's own way: the server fills a client of its own with the
 // queries of the page, and gives what is in it as the page's data.
-export async function serverLoad(ctx: Level["ctx"]) {
+export async function serverLoad({ ctx }: Level["serverLoad"]) {
 	const client = new QueryClient();
 	await client.query({ queryKey: ["notes"], queryFn: () => notesOf(ctx) });
 	return { state: dehydrate(client) };

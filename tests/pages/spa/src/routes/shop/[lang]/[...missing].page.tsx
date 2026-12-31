@@ -9,7 +9,7 @@ const TITLES: Record<string, string> = {
 
 // With localized addresses the path may have no language: the language is
 // then the visitor's, which the browser's finder chose.
-export function clientLoad({ params }: Level["client"]) {
+export function clientLoad({ params }: Level["clientLoad"]) {
 	return { lang: params.lang, missing: params.missing };
 }
 

@@ -22,8 +22,8 @@ type Level = Levels["docs/[...path].page"];
 // Every page of the documentation: the Markdown file at the path, as HTML.
 // The document has the HTML once, in the page. The browser's copy of this
 // module has no load, and so nothing of Markdown.
-export async function serverLoad(ctx: Level["ctx"]) {
-	const path = `/docs${ctx.params.path}`;
+export async function serverLoad({ params }: Level["serverLoad"]) {
+	const path = `/docs${params.path}`;
 	const doc = await docAt(path);
 	if (!doc) return refused(404);
 

@@ -58,7 +58,7 @@ const site = addresses(
 const saying = (pattern: string): PageModule => ({
 	default: (props) =>
 		h("main", { lang: props.lang, "data-href": props.href }, pattern),
-	serverLoad: (ctx: any) => ({
+	serverLoad: ({ ctx }: any) => ({
 		lang: ctx.params.lang,
 		href: site.href(pattern, ctx.params),
 	}),
@@ -194,7 +194,7 @@ describe("a catch-all page under the language", () => {
 	const PATTERNS = ["/{lang}", "/{lang}{+notFound}"];
 	const missing: PageModule = {
 		default: (props) => h("main", { lang: props.lang }, "Not found"),
-		serverLoad: (ctx: any) =>
+		serverLoad: ({ ctx }: any) =>
 			loaded({ lang: ctx.params.lang }, { status: 404 }),
 	};
 	const modules = [saying("/{lang}"), missing];
@@ -328,11 +328,11 @@ describe("a page that declined in the browser", () => {
 		const modules: PageModule[] = [
 			{
 				default: () => h("main", null, "About"),
-				serverLoad: (ctx: any) => ({ lang: ctx.params.lang }),
+				serverLoad: ({ ctx }: any) => ({ lang: ctx.params.lang }),
 			},
 			{
 				default: () => h("main", null, "Not found"),
-				serverLoad: (ctx: any) =>
+				serverLoad: ({ ctx }: any) =>
 					loaded({ missing: ctx.params.notFound }, { status: 404 }),
 			},
 		];

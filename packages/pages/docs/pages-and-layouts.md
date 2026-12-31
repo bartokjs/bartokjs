@@ -20,12 +20,12 @@ A page or a layout can only export the names in this list, and types. Any other 
 A page or a layout can export:
 
 - `default`: the component. Its props are the level's data and the data of the layouts above it, so a page's component also receives what its layouts' load functions returned. `Levels["…"]["props"]` from the generated routes is their type. A layout's component is optional, and it also receives `children`: `props: Levels["layout"]["props"] & { children: ComponentChildren }` with Preact, and `ReactNode` with React.
-- `serverLoad(ctx)`: loads the level's data. It returns the props, or `loaded()` to return more than the props, or another outcome. When a level returns a key that a layout above it also returns, the inner level's value replaces the layout's, for that level and for the levels inside it. The type of `props` is the intersection of the two types, so give the key the same type in both. A layout never receives the props of a level inside it: `common`, below, is for a value that a layout reads and a page sets.
+- `serverLoad(context)`: loads the level's data on the server. Its argument (`Levels["…"]["serverLoad"]`) has the request's context as `ctx`, and the page's `params`, its `url`, the request's `signal`, and `locals` beside it. `load` and `clientLoad` take the same names. It returns the props, or `loaded()` to return more than the props, or another outcome. When a level returns a key that a layout above it also returns, the inner level's value replaces the layout's, for that level and for the levels inside it. The type of `props` is the intersection of the two types, so give the key the same type in both. A layout never receives the props of a level inside it: `common`, below, is for a value that a layout reads and a page sets.
 - `clientLoad(context)`: loads the level's data in the browser. Its return value replaces the server's data. See [Loading data in the browser](loading-data-in-the-browser.md).
 - `load(context)`: loads the level's data on the server for a document, and in the browser for a navigation. A level that exports it can't export `serverLoad` or `clientLoad`. See [Loading data on both sides](loading-data-on-both-sides.md).
 - `beforeLoad(context)` (layouts only): runs before the load functions, on the server for a document and in the browser for a navigation. Its return value is in the `locals` of the `load`s under the layout. A layout that exports it can't export `serverBeforeLoad` or `clientBeforeLoad`. See [A before-load function on both sides](loading-data-on-both-sides.md#a-before-load-function-on-both-sides).
 - `clientBeforeLoad(context)` (layouts only): the browser's before-load function. It runs in the browser before the request to the server, and before any load function. See [Loading data in the browser](loading-data-in-the-browser.md).
-- `serverBeforeLoad(ctx)` (layouts only): runs before the inner levels. Its return value is in their `ctx.locals`.
+- `serverBeforeLoad(context)` (layouts only): runs on the server after the layout's hooks, before the inner levels. Its return value is in the `locals` of the `serverLoad`s under the layout. See [A before-load function on the server](#a-before-load-function-on-the-server).
 - `serverHooks`: a Bartok chain for the routes of the pages under the level. A Bartok plugin that wasn't written for pages works here unchanged, if it's a chain. A plugin with a [route hook](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/route-hooks.md), such as `cors()`, isn't a chain. Use it in the app, before `pages`. A chain of your own starts from `Levels["…"]["outside"]`; see [A guard in a layout's hooks](#a-guard-in-a-layouts-hooks). A hook's response is handled like this:
   - A refusal (`refusal(401, data)`, from `@bartokjs/pages`) is a failure of the level, as `refused(401, data)` is when a load function returns it. A hook can only stop a request with a response, so `refused()` doesn't work in a hook, and `refusal()` returns a response. The level's `Boundary` receives the status and the data, both for a page and for its data. The data is sent to the browser, so it has to be something that a visitor may see, and something that devalue can serialize. `refusal()` accepts the response's headers as its third argument, and the page's response includes them. On a route that isn't a page's, a refusal is an empty response with that status and those headers.
   - A named error (`fail(ctx, "tooManyRequests", 429, details)`) is a failure of the level too. Bartok's own plugins and plugins from packages respond with named errors, because they weren't written for pages. The level's `Boundary` receives the status and, as its data, `{ name, details }` (`NamedFailure`). Both are sent to the browser, so the details have to be something that a visitor may see, and something that devalue can serialize. The error's headers are kept. A hook that you write for your pages can return `refusal()` instead, which needs no name.
@@ -65,16 +65,16 @@ export const serverHooks = chain<Level["outside"]>().derive(
   },
 );
 
-export function serverLoad(ctx: Level["ctx"]) {
+export function serverLoad({ ctx }: Level["serverLoad"]) {
   return { adminName: ctx.admin.name };
 }
 ```
 
-- **The chain starts from `Levels["…"]["outside"]`**, for a page's hooks as for a layout's. It's the context outside the level: what the app adds before `pages` (see [The app's context in the pages' types](app-context.md)), what the hooks of the layouts outside added, the `locals` of their before-load functions, and the parameters of the level's own path. A layout in `households/[household]` has `ctx.params.household` in its hooks.
-- **`Levels["…"]["before"]` and `Levels["…"]["ctx"]` don't work for the chain.** Both include what the level's own hooks add, so a chain that starts from one of them depends on its own type. TypeScript reports that in the generated routes, and not in the layout: `'hl1' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer`.
+- **The chain starts from `Levels["…"]["outside"]`**, for a page's hooks as for a layout's. It's the context outside the level: what the app adds before `pages` (see [The app's context in the pages' types](app-context.md)), what the hooks of the layouts outside added, and the parameters of the level's own path. A layout in `households/[household]` has `ctx.params.household` in its hooks.
+- **`Levels["…"]["ctx"]` doesn't work for the chain.** It includes what the level's own hooks add, so a chain that starts from it depends on its own type. TypeScript reports that in the generated routes, and not in the layout: `'hl1' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer`.
 - **A hook's value is from before a server form ran.** When a form changes a row that a hook put in the context, the page in the form's response still shows the row as it was, also when it reaches the page through a load function. Such a form must redirect. See [Server forms](server-forms.md). As a rule, a hook checks, and a load function loads what the page shows.
 - **A plugin's chain needs no type from the generated routes**: `export const serverHooks = chain().use(cookie())`.
-- **What the hooks add is in the types of the level and of the levels inside it**: `ctx.admin` in the before-load function and the load function above, and in those of every page under the layout.
+- **What the hooks add is in the types of the level and of the levels inside it**: `ctx.admin` in the load function above, in the layout's before-load function, and in those of every page under the layout. `Levels["…"]["ctx"]` is the type of that context.
 
 ### A guard that redirects to a sign-in page
 
@@ -122,6 +122,36 @@ function returnPathOf(request: BartokRequest): string | undefined {
 - **The redirect takes the browser to the sign-in page for all three kinds of requests.** For a page's data, the browser navigates there without a full page load. A server function's call navigates there too, and the call is rejected with a `ServerCallError`; see [Mutations](mutations.md).
 - **Check `next` in the sign-in page before redirecting to it.** Anyone can write a link with a `next` of their choice, and the `Referer` header comes from the client. See [Responses](https://github.com/bartokjs/bartokjs/blob/main/packages/bartokjs/docs/reference/responses.md) for what makes such a redirect an open redirect.
 - **`redirect()` is the one from `bartokjs`**, because a hook stops a request with a response. The `redirect()` of `@bartokjs/pages` is an outcome of a load function or a server form.
+
+## A before-load function on the server
+
+A layout's `serverBeforeLoad` runs before the load functions of the pages under the layout. Use it to load a value once for all of them, and to refuse or redirect before any of them runs:
+
+```tsx
+// src/routes/orgs/[org]/layout.tsx
+import { refused } from "@bartokjs/pages";
+import type { Levels } from "../../../routes.gen.ts";
+import { orgs } from "../../../orgs.server.ts";
+
+type Level = Levels["orgs/[org]/layout"];
+
+export async function serverBeforeLoad({ params }: Level["serverBeforeLoad"]) {
+  const org = await orgs.find(params.org);
+  return org ? { org } : refused(404);
+}
+
+export function serverLoad({ locals }: Level["serverLoad"]) {
+  return { orgName: locals.org.name };
+}
+```
+
+- **Its argument** (`Levels["…"]["serverBeforeLoad"]`) has what a `serverLoad`'s argument has: `ctx`, `params`, `url`, `signal`, and `locals`, with what the outer layouts' `serverBeforeLoad`s returned.
+- **Its return value is in `locals`**, for the `serverBeforeLoad`s of the layouts further in, and for every `serverLoad` from its own layout inward. A `serverLoad` of a layout outside doesn't receive it. When an inner layout returns a key that an outer layout also returns, the levels from the inner layout inward receive the inner value, and the outer layout's `serverLoad` keeps its own.
+- **`locals` isn't part of the request's context.** A hook, a server form, a mutation, and a query read the context, and they don't receive `locals`. Add a value that they need in `serverHooks`, with `derive`; see [A guard in a layout's hooks](#a-guard-in-a-layouts-hooks).
+- **It runs for every request behind the layout**: a page's document, a page's data, a server form, a mutation, and a query. So a `refused()` or a `redirect()` from it guards all of them, as a hook does.
+- **A `load` and a `clientLoad` don't receive these `locals`.** Each kind of before-load function passes its values to the load functions of its own kind: `serverBeforeLoad` to `serverLoad`, `clientBeforeLoad` to `clientLoad`, and `beforeLoad` to `load`. See [Loading data in the browser](loading-data-in-the-browser.md) and [Loading data on both sides](loading-data-on-both-sides.md).
+- **`url` is the page's URL as the browser has it.** For a request for the page's data, it's the page's URL and not the URL of the data, and after a rewrite it's the URL before the rewrite. So a function reads the same query string for a document and for a navigation. For a mutation or a query, `url` is the URL of the call, under `/_app/fn`.
+- **The request's context is one object.** When an inner layout's hook replaces a key that an outer layout's hook added (with `refine`), every load function reads the new value through `ctx`, the outer layout's too. Give the inner value a key of its own.
 
 ## The URL that a page was rendered for
 

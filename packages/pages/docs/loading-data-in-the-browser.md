@@ -7,11 +7,11 @@ import type { Levels } from "../routes.gen.ts";
 
 type Level = Levels["inbox.page"];
 
-export function serverLoad(ctx: Level["ctx"]) {
+export function serverLoad({ ctx }: Level["serverLoad"]) {
   return { messages: messagesOf(ctx.user) };
 }
 
-export async function clientLoad({ serverData }: Level["client"]) {
+export async function clientLoad({ serverData }: Level["clientLoad"]) {
   return { ...(await serverData()), draft: localStorage.getItem("draft") };
 }
 
@@ -22,8 +22,8 @@ export default function Inbox(props: Level["props"]) {
 ```
 
 - **Its return value is the level's data**, and it replaces what `serverLoad` returned. A level without a `clientLoad` behaves like a level whose `clientLoad` returns `serverData()` unchanged. A `clientLoad` can return `redirect()`, `refused()`, `NO_MATCH`, and `rewrite()`, as a `serverLoad` can. If it throws, the level fails with a 500, and the error is reported the way a browser reports an uncaught error.
-- **Its argument** (`Levels["…"]["client"]`) has `params`, `url`, a `signal` that's aborted when the page isn't going to be shown after all, `locals` (what the browser's before-load functions returned, see `clientBeforeLoad` below), `serverData()`, which returns a promise of what the level's `serverLoad` returned (with nothing in it for a level without one), and `served`, which is the same data when it's already in the browser.
-- **A component reads the path parameters with the renderer's `useParams()` hook**: `const { id } = useParams<Levels["links/[id].page"]>();`, with the page's type from the generated routes, or `useParams<{ id: string }>()`, with a type that nothing checks. A load function has them in its argument: `params` in a `clientLoad`, and `ctx.params` in a `serverLoad`. A parameter is already percent-decoded, so don't decode it again.
+- **Its argument** (`Levels["…"]["clientLoad"]`) has `params`, `url`, a `signal` that's aborted when the page isn't going to be shown after all, `locals` (what the browser's before-load functions returned, see `clientBeforeLoad` below), `serverData()`, which returns a promise of what the level's `serverLoad` returned (with nothing in it for a level without one), and `served`, which is the same data when it's already in the browser.
+- **A component reads the path parameters with the renderer's `useParams()` hook**: `const { id } = useParams<Levels["links/[id].page"]>();`, with the page's type from the generated routes, or `useParams<{ id: string }>()`, with a type that nothing checks. Every load function has them in its argument, as `params`. A parameter is already percent-decoded, so don't decode it again.
 - **`served` is the level's server data when the browser already has it**: for the page that the server rendered, for a shell that came with data, and after a form (whose response has the page's data). It's `undefined` for a navigation and for a refetch. When the `serverLoad` returned nothing, `served` is an empty object. With it, a `clientLoad` only loads what the server didn't: `clientLoad: (c) => c.served ?? getPosts(c.params.tag)`.
 - **For one function that loads the same data on both sides, export `load`** in place of the pair. It runs on the server for a document and in the browser for a navigation, and it doesn't run again when the browser hydrates the page. See [Loading data on both sides](loading-data-on-both-sides.md).
 - **A `clientLoad` that calls a server query passes its argument to `run()`**: `search.run(c, { text })`. The call is then for the page that the `clientLoad` loads. A plain call (`search({ text })`) is for the page that's shown, which during a navigation is the page that the visitor leaves, so a query under a folder with a path parameter gets that page's parameters.
@@ -41,7 +41,7 @@ A layout's `clientBeforeLoad` is the browser's before-load function. Use it for 
 ```tsx
 export function clientBeforeLoad({
   url,
-}: Levels["app/layout"]["clientBefore"]) {
+}: Levels["app/layout"]["clientBeforeLoad"]) {
   const session = readSession();
   if (!session) return redirect(`/login?from=${url.pathname}`);
   return { cache: cacheFor(session) };
@@ -49,7 +49,7 @@ export function clientBeforeLoad({
 ```
 
 - **When it runs**: every time the browser loads a page under the layout, after the outer layouts' `clientBeforeLoad`s, before any `clientLoad`, and before the request to the server. For the page that the server rendered, it runs once the browser has hydrated the page, just before the `clientLoad`s.
-- **Its return value** is in the `locals` of the inner layouts, and of every `clientLoad` from its own level inward, typed by the generated routes. These `locals` are the browser's. The `ctx.locals` that `serverBeforeLoad` returns are the server's, and neither side has the other's.
+- **Its return value** is in the `locals` of the inner layouts' `clientBeforeLoad`s, and of every `clientLoad` from its own level inward, typed by the generated routes. These `locals` are the browser's. A `serverLoad` has the values that the `serverBeforeLoad`s returned in its own `locals`, and neither side has the other's.
 - **`redirect()`** sends the browser to another URL, and the server receives no request for the page. **`refused()`**, or an error that it throws, is a failure of its level: The levels from it inward load nothing, and the outer layouts are shown with their data, which is requested from the server as for any page. (The server may refuse an outer level, and the browser shows that refusal instead.)
 - **`NO_MATCH`** leaves the URL to the next page that matches it, and **`rewrite()`** shows the page at another path. No load function of the page runs. See [Declining a page and rewriting in the browser](#declining-a-page-and-rewriting-in-the-browser).
 - **The server's hooks and before-load functions still guard the page's data.** `clientBeforeLoad` only controls what the browser shows, based on the data that the browser has.

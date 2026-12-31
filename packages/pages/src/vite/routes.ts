@@ -1761,10 +1761,11 @@ export function generateRoutes(
 		depth: number;
 		// What imports the layout's assets, when a page is given any.
 		assets: string;
-		// The chain as the layout's before-load is given it, and as its load is.
+		// The chain after the layout's hooks, whose context its before-load
+		// and its load are given, and the chain that the levels under it go
+		// on from, with the layout's before-load.
 		before: string;
 		chain: string;
-		locals: boolean;
 		// The patterns of the pages under it.
 		patterns: string[];
 	}
@@ -1993,7 +1994,6 @@ export function generateRoutes(
 						: exports.has("serverHooks")
 							? `h${name}`
 							: outside,
-					locals: (parent?.locals ?? false) || exports.has("serverBeforeLoad"),
 					patterns: [],
 				};
 				layouts.set(module, layout);
@@ -2028,13 +2028,10 @@ export function generateRoutes(
 		}
 
 		if (exports.has("serverBeforeLoad")) {
-			const locals = parent?.locals ?? false;
 			chains.push(
 				`const c${name} = ${
 					exports.has("serverHooks") ? `h${name}` : start(prefix, outside)
-				}.${locals ? "refine" : "derive"}("locals", ${
-					locals ? "further" : "first"
-				}(${depth}, ${name}.serverBeforeLoad));`,
+				}.beforeHandler(serverBefore(${depth}, ${name}.serverBeforeLoad));`,
 			);
 		}
 	}
@@ -2093,32 +2090,39 @@ export function generateRoutes(
 		].filter((part) => part !== undefined);
 		return parts.length > 0 ? parts.join(" & ") : "{}";
 	};
-	// What the before-loads of the browser give, from a layout outward.
-	const localsOf = (layout: Layout | undefined): string => {
-		const parts: string[] = [];
-		for (let at = layout; at; at = at.parent) {
-			if (at.exports.has("clientBeforeLoad")) {
-				parts.unshift(
-					`DataOf<${exported(at.name, at.module, "clientBeforeLoad")}>`,
-				);
+	// What the before-loads of one kind give, from a layout outward. Each
+	// kind has locals of its own: a `serverLoad` has those of the
+	// `serverBeforeLoad`s, a `clientLoad` those of the `clientBeforeLoad`s,
+	// and a `load` those of the `beforeLoad`s, on the server as in the
+	// browser.
+	const givenBy =
+		(kind: "serverBeforeLoad" | "clientBeforeLoad" | "beforeLoad") =>
+		(layout: Layout | undefined): string => {
+			const parts: string[] = [];
+			for (let at = layout; at; at = at.parent) {
+				if (at.exports.has(kind)) {
+					parts.unshift(`DataOf<${exported(at.name, at.module, kind)}>`);
+				}
 			}
-		}
 
-		return parts.length > 0 ? parts.join(" & ") : "{}";
-	};
-	// What the before-loads of both sides give, from a layout outward. They
-	// are apart from the browser's: a `load` has these alone, on the server
-	// as in the browser, and a `clientLoad` the others.
-	const sharedOf = (layout: Layout | undefined): string => {
-		const parts: string[] = [];
-		for (let at = layout; at; at = at.parent) {
-			if (at.exports.has("beforeLoad")) {
-				parts.unshift(`DataOf<${exported(at.name, at.module, "beforeLoad")}>`);
-			}
-		}
-
-		return parts.length > 0 ? parts.join(" & ") : "{}";
-	};
+			return parts.length > 0 ? parts.join(" & ") : "{}";
+		};
+	const serverLocalsOf = givenBy("serverBeforeLoad");
+	const localsOf = givenBy("clientBeforeLoad");
+	const sharedOf = givenBy("beforeLoad");
+	// What a level's `serverLoad` is given: only for a level that has one.
+	// Its `locals` are those of the layout that it is, or is under.
+	const serverOf = (
+		module: string,
+		exports: ReadonlySet<string>,
+		pattern: string,
+		layout: Layout | undefined,
+	) =>
+		exports.has("serverLoad")
+			? [
+					`\t\tserverLoad: ServerLoadContext<PathParams<${JSON.stringify(pattern)}>, Levels[${key(module)}]["ctx"], ${serverLocalsOf(layout)}>;`,
+				]
+			: [];
 	// What a level's `clientLoad` is given: only for a level that has one.
 	// Its `locals` are those of the layout that it is, or is under.
 	const clientOf = (
@@ -2130,7 +2134,7 @@ export function generateRoutes(
 	) =>
 		exports.has("clientLoad")
 			? [
-					`\t\tclient: ClientLoadContext<PathParams<${JSON.stringify(pattern)}>, ${
+					`\t\tclientLoad: ClientLoadContext<PathParams<${JSON.stringify(pattern)}>, ${
 						exports.has("serverLoad")
 							? `DataOf<${exported(name, module, "serverLoad")}>`
 							: "{}"
@@ -2160,17 +2164,27 @@ export function generateRoutes(
 		levels.push(
 			`\t${key(layout.module)}: {`,
 			`\t\toutside: CtxOf<typeof ${layout.parent?.chain ?? "base"}> & ${params};`,
-			`\t\tbefore: CtxOf<typeof ${layout.before}> & ${params};`,
-			`\t\tctx: CtxOf<typeof ${layout.chain}> & ${params};`,
+			`\t\tctx: CtxOf<typeof ${layout.before}> & ${params};`,
 			`\t\tprops: ${propsOf(layout.parent, layout.name, layout.exports, layout.module)};`,
+			...(layout.exports.has("serverBeforeLoad")
+				? [
+						`\t\tserverBeforeLoad: ServerBeforeLoadContext<PathParams<${JSON.stringify(prefixOf(layout.patterns))}>, Levels[${key(layout.module)}]["ctx"], ${serverLocalsOf(layout.parent)}>;`,
+					]
+				: []),
+			...serverOf(
+				layout.module,
+				layout.exports,
+				prefixOf(layout.patterns),
+				layout,
+			),
 			...(layout.exports.has("clientBeforeLoad")
 				? [
-						`\t\tclientBefore: ClientBeforeLoadContext<PathParams<${JSON.stringify(prefixOf(layout.patterns))}>, ${localsOf(layout.parent)}>;`,
+						`\t\tclientBeforeLoad: ClientBeforeLoadContext<PathParams<${JSON.stringify(prefixOf(layout.patterns))}>, ${localsOf(layout.parent)}>;`,
 					]
 				: []),
 			...(layout.exports.has("beforeLoad")
 				? [
-						`\t\tbeforeLoad: BeforeLoadContext<PathParams<${JSON.stringify(prefixOf(layout.patterns))}>, Levels[${key(layout.module)}]["before"], ${sharedOf(layout.parent)}>;`,
+						`\t\tbeforeLoad: BeforeLoadContext<PathParams<${JSON.stringify(prefixOf(layout.patterns))}>, Levels[${key(layout.module)}]["ctx"], ${sharedOf(layout.parent)}>;`,
 					]
 				: []),
 			...loadOf(
@@ -2238,6 +2252,7 @@ export function generateRoutes(
 			`\t\toutside: CtxOf<typeof ${outside}> & { params: PathParams<${JSON.stringify(route.pattern)}> };`,
 			`\t\tctx: CtxOf<typeof ${chain}> & { params: PathParams<${JSON.stringify(route.pattern)}> };`,
 			`\t\tprops: ${propsOf(parent, name, exports, route.page)};`,
+			...serverOf(route.page, exports, route.pattern, parent),
 			...loadOf(route.page, exports, route.pattern, parent),
 			...clientOf(name, route.page, exports, route.pattern, parent),
 			`\t\thead: HeadOf<Levels[${key(route.page)}]["props"], PathParams<${JSON.stringify(route.pattern)}>>;`,
@@ -2362,8 +2377,9 @@ export function generateRoutes(
 		``,
 		`/**`,
 		` * The types of each page and layout: the context that its hooks start from`,
-		` * (\`chain<Levels["layout"]["outside"]>()\`), the context of its before-load`,
-		` * and of its load, its component's props, and its \`head\`.`,
+		` * (\`chain<Levels["layout"]["outside"]>()\`), the context after them (\`ctx\`),`,
+		` * the argument of each load function and before-load function that it has,`,
+		` * by the function's name, its component's props, and its \`head\`.`,
 		` */`,
 		`export interface Levels {`,
 		...levels,
@@ -2422,14 +2438,15 @@ export function generateRoutes(
 	const fromBartok = ["chain", "plugin", ...used(["type PathParams"])];
 	const fromRuntime = used([
 		"entering",
-		"first",
 		"forms",
-		"further",
 		"localizedPages",
 		"mutations",
 		"page",
 		"queries",
 		"reserved",
+		"serverBefore",
+		"type ServerBeforeLoadContext",
+		"type ServerLoadContext",
 		"type BeforeLoadContext",
 		"type ClientBeforeLoadContext",
 		"type ClientLoadContext",

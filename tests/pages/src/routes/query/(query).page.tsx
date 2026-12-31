@@ -8,7 +8,7 @@ import { addNote, clearNotes, found, notes, notesOf } from "./notes.ts";
 type Level = Levels["query/(query).page"];
 
 // The server renders the page with the notes, by its own function.
-export function serverLoad(ctx: Level["ctx"]) {
+export function serverLoad({ ctx }: Level["serverLoad"]) {
 	return { notes: notesOf(ctx) };
 }
 
