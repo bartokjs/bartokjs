@@ -40,6 +40,8 @@ export default function LinkPage(props: Level["props"]) {
 - **`NO_MATCH` and `rewrite()` work on both sides.** A `load` that returns `NO_MATCH` leaves the URL to the next page that matches it, and `rewrite("/links/new")` renders the page at another path under the same URL: on the server for a document, and in the browser for a navigation. Import both from `@bartokjs/pages`. See [Declining a page and rewriting in the browser](loading-data-in-the-browser.md#declining-a-page-and-rewriting-in-the-browser) for what the browser does.
 - **Both builds include `load` and everything that it imports.** A `serverLoad` is removed from the browser build, and a `load` can't be. Code that must stay on the server belongs in a [`*.server.*` file](server-only-and-client-only-files.md), or behind a [server query](#calling-a-server-query).
 
+See [Which load function to use](pages-and-layouts.md#which-load-function-to-use) for how a `load` compares with a `serverLoad` and a `clientLoad`.
+
 ## The argument
 
 `Levels["…"]["load"]` from the generated routes is the type of the argument. It has:

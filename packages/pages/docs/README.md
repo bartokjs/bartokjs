@@ -12,7 +12,7 @@ Each page of this documentation covers one part of Bartok Pages, and can be read
 
 ## Pages
 
-- [Pages and layouts](pages-and-layouts.md): file names, path parameters, everything that a page or a layout can export, the order of the before-load and load functions, and the URL that a page was rendered for
+- [Pages and layouts](pages-and-layouts.md): file names, path parameters, everything that a page or a layout can export, which load function to use, the order of the before-load and load functions, and the URL that a page was rendered for
 - [Loading data in the browser](loading-data-in-the-browser.md): `clientLoad`, `clientBeforeLoad`, `NO_MATCH` and `rewrite()` in the browser, and the path parameters in a component
 - [Loading data on both sides](loading-data-on-both-sides.md): `load` and `beforeLoad`, which run on the server for a document and in the browser for a navigation, and a `fetch` for the app's own API on both sides
 - [Services](services.md): objects that are created for each request on the server and once in the browser, such as a typed API client or a query client, for load functions and components

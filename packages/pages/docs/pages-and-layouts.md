@@ -153,6 +153,26 @@ export function serverLoad({ locals }: Level["serverLoad"]) {
 - **`url` is the page's URL as the browser has it.** For a request for the page's data, it's the page's URL and not the URL of the data, and after a rewrite it's the URL before the rewrite. So a function reads the same query string for a document and for a navigation. For a mutation or a query, `url` is the URL of the call, under `/_app/fn`.
 - **The request's context is one object.** When an inner layout's hook replaces a key that an outer layout's hook added (with `refine`), every load function reads the new value through `ctx`, the outer layout's too. Give the inner value a key of its own.
 
+## Which load function to use
+
+A level can export one of three kinds of load function (`serverLoad`, `clientLoad`, and `load`), and a layout can export a before-load function of the same three kinds. Most apps only need one kind, and the app's setup decides which.
+
+**An app with a server uses `serverLoad` and `serverBeforeLoad` for almost everything.** A `serverLoad` reads the database directly, and the browser build doesn't include it or what only it imports. A navigation sends one request for the data of all of the page's levels. A guard belongs on the server too, in a layout's `serverHooks` or `serverBeforeLoad`, because those run for every request behind the layout: a page's document, its data, a server form, a mutation, and a query.
+
+In such an app, add a `clientLoad` to a level for data that only the browser has, such as a draft in `localStorage` or an entry in a cache that the app keeps in the browser. It receives the server's data and returns the level's data. A `clientLoad` that finds its data in the browser's cache can skip the request for the server's data. Such an app rarely needs a `clientBeforeLoad`, because the server's hooks already decide who sees a page. See [Loading data in the browser](loading-data-in-the-browser.md) for both functions.
+
+**An app without a server uses `clientLoad` and `clientBeforeLoad`.** A [single-page app](single-page-apps.md) has no server, and its build fails for a `serverLoad`. `load` and `beforeLoad` work there too, and always run in the browser. They're the better choice for an app that may get a server later: The server then runs the same functions for a document, and renders the page with its data.
+
+**`load` and `beforeLoad` are for data that the same code can load on both sides.** That's the case for:
+
+- **An API that the browser can call directly**: a third-party API that allows cross-origin requests, or the app's own REST or GraphQL API. With a `serverLoad`, a navigation sends a request to the app's server, which then sends one to the API. With a `load`, the browser requests the API itself. For the app's own API, see [Calling the app's own API](loading-data-on-both-sides.md#calling-the-apps-own-api).
+- **A query library's cache.** A `load` fills the query client of the side that it runs on, or starts the queries that the page will use without waiting for them. See [Filling the cache in a load function](using-a-query-library.md#filling-the-cache-in-a-load-function).
+- **A [static site](static-sites.md) with data that changes after the build.** A prerendered page's `serverLoad` only runs when the app is built. Its `load` also runs in the browser for each navigation.
+
+A `load` has limits that a `serverLoad` doesn't have. Both builds include it and everything that it imports, so it can't read a database or a secret. The server serializes its return value for a document, and the browser passes the value on unchanged after a navigation, so it has to return plain data. And a `beforeLoad` isn't a guard for the server: It doesn't run for a page's data, a server form, a mutation, or a query. See [Loading data on both sides](loading-data-on-both-sides.md) for the details.
+
+The kinds can be mixed, level by level. A level has either a `load`, or a `serverLoad`, a `clientLoad`, or both of those. When the layouts of one page have before-load functions of different kinds, their order differs between a document and a navigation, as the next section describes. An app that keeps to one kind of before-load function doesn't depend on that order.
+
 ## The order of before-load and load functions
 
 A page's levels can export three kinds of before-load function and three kinds of load function. Within a kind, the order is always the same: The before-load functions run one after the other, from the outermost layout inward, and the load functions start together when the last before-load function has returned. The order between the kinds depends on which side runs first.

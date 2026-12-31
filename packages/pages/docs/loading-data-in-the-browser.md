@@ -56,6 +56,8 @@ export function clientBeforeLoad({
 - **The request for the server's data waits for it**, for the pages under a layout that has a `clientBeforeLoad`. The request is no longer sent at the same time as the request for the page's modules.
 - **For a before-load function that the server runs for a document as well, export `beforeLoad`.** A redirect, a `NO_MATCH`, or a rewrite from it is then in the document's own response, and the browser doesn't replace a page that the visitor has already seen. See [A before-load function on both sides](loading-data-on-both-sides.md#a-before-load-function-on-both-sides).
 
+See [Which load function to use](pages-and-layouts.md#which-load-function-to-use) for how a `clientLoad` compares with a `serverLoad` and a `load`.
+
 ## Declining a page and rewriting in the browser
 
 A `load`, a `clientLoad`, a `beforeLoad`, and a `clientBeforeLoad` can return Bartok's `NO_MATCH` and `rewrite()`, as a hook and a `serverLoad` can. `@bartokjs/pages` exports both:
