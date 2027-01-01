@@ -3786,6 +3786,10 @@ function suite(renderer: string, mode: Mode) {
 					await sees(
 						"The before-load ran on the server and asked from the server, and the load on the server: made!",
 					);
+					// The server wrote that text. The button below does nothing
+					// until the page is taken over: Preact drops a click that
+					// comes before, where React keeps it for later.
+					await page.locator("body.hydrated").waitFor();
 					await mark();
 				});
 				expect(taken).toEqual([]);
