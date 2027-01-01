@@ -204,15 +204,77 @@ describe("asking when told", () => {
 		expect(stays).toEqual([false, false, false, true, false]);
 	});
 
-	test("is one request at a time, whoever asks", async () => {
-		const { refetch, asked, answer } = setup();
+	test("is one request at a time, and asked while an answer is on its way, it is the next one: that answer may be from before", async () => {
+		const { refetch, asked, states, answer } = setup();
+		refetch.watch({ stay: true });
+
 		const one = refetch.refetch();
-		expect(refetch.refetch()).toBe(one);
+		// Whoever asks in the meantime: one more request for all of them.
+		const two = refetch.refetch();
+		expect(two).not.toBe(one);
+		expect(refetch.refetch()).toBe(two);
 		expect(asked).toHaveLength(1);
 
-		await answer();
-		void refetch.refetch();
+		// The first answer is the first one's, and the next is asked for at
+		// once: nobody is told in between that nothing is on its way.
+		await answer({ ok: false, status: 401 });
+		expect(await one).toEqual({ status: 401 });
 		expect(asked).toHaveLength(1);
+		expect(states).toEqual([
+			{ refetching: true, error: undefined },
+			{ refetching: true, error: { status: 401 } },
+		]);
+
+		await answer();
+		expect(await two).toBeUndefined();
+		expect(asked).toHaveLength(0);
+		expect(refetch.state()).toEqual(IDLE);
+
+		// Nothing is on its way: the next one is its own.
+		const three = refetch.refetch();
+		expect(three).not.toBe(two);
+		expect(asked).toHaveLength(1);
+		await answer();
+		expect(await three).toBeUndefined();
+	});
+
+	test("takes an answer that is on its way for its own when it asks by itself, and is asked for again after one that it asked for", async () => {
+		const { refetch, asked, pass, answer, look } = setup();
+		refetch.watch({ interval: 5_000, onFocus: true, minAge: 0 });
+
+		// Asked for by name, and the document is looked at meanwhile.
+		const named = refetch.refetch();
+		pass(1);
+		look();
+		await answer();
+		expect(await named).toBeUndefined();
+		expect(asked).toHaveLength(0);
+
+		// Asked for by the interval, and then by name: the interval's answer
+		// may be from before what whoever asks has changed.
+		pass(5_000);
+		expect(asked).toHaveLength(1);
+		const after = refetch.refetch();
+		await answer();
+		expect(asked).toHaveLength(1);
+		await answer({ ok: false, status: 0 });
+		expect(await after).toEqual({ status: 0 });
+		expect(asked).toHaveLength(0);
+	});
+
+	test("tells who waits for the next answer nothing when another page is shown, and asks nothing for them", async () => {
+		const { refetch, asked, answer, show } = setup();
+
+		const one = refetch.refetch();
+		const two = refetch.refetch();
+		show();
+		expect(await two).toBeUndefined();
+
+		// The answer for the page before, which nobody shows.
+		await answer(undefined);
+		expect(await one).toBeUndefined();
+		expect(asked).toHaveLength(0);
+		expect(refetch.state()).toEqual(IDLE);
 	});
 
 	test("is over when another page is shown, whose state is its own", async () => {

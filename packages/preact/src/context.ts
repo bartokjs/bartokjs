@@ -430,6 +430,10 @@ export interface UseRefetchResult {
 	 * Requests the data of all the page's levels again, and shows the page with
 	 * it. Resolves to `error` (below) when the response is not page data, and
 	 * to `undefined` otherwise.
+	 *
+	 * A call while a request is in flight resolves with the next request,
+	 * which is sent when that one has ended. The data is never from before the
+	 * call.
 	 */
 	refetch(): Promise<RefetchError | undefined>;
 	/** Whether the data is being requested. */

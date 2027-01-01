@@ -2187,6 +2187,49 @@ function suite(renderer: string, mode: Mode) {
 				}
 			});
 
+			test("is asked for once more when it is asked for while an answer is on its way", async () => {
+				await open("/refetch");
+				await mark();
+				await sees("Said: nothing");
+
+				// The first answer is the server's at once, and the browser
+				// hears of it when the test says so.
+				const data = "**/_app/data/refetch/**";
+				let asked = 0;
+				let release: (() => void) | undefined;
+				await page.route(data, async (route) => {
+					const first = ++asked === 1;
+					const response = await route.fetch();
+					if (first) await new Promise<void>((resolve) => (release = resolve));
+					await route.fulfill({ response });
+				});
+
+				try {
+					await page.locator("#refetch").click();
+					while (!release) await sleep(20);
+
+					// Something is saved, and the page is asked for again, as
+					// after a mutation: the answer that is on its way is from
+					// before.
+					await page.evaluate(() => {
+						document.cookie = "said=later; path=/";
+					});
+					await page.locator("#refetch").click();
+					release();
+
+					await sees("Said: later");
+					await sees("fresh");
+					expect(asked).toBe(2);
+					expect(await marked()).toBe(true);
+					expect(errors).toEqual([]);
+				} finally {
+					await page.unroute(data);
+					await page.evaluate(() => {
+						document.cookie = "said=; path=/; max-age=0";
+					});
+				}
+			});
+
 			test("leaves a page that stays as it is when anything else comes, and says what", async () => {
 				await open("/refetch?stay");
 				await mark();

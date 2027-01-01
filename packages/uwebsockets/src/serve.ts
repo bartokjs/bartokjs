@@ -213,8 +213,11 @@ class UWebSocketsServerImpl
 						}
 					: { hostname: "", port: 0, unix },
 			);
-			this.installGracefulShutdown();
 		};
+
+		// Before the server listens: a signal that comes between the two
+		// would end the process as a signal does.
+		this.installGracefulShutdown();
 
 		if (unix !== undefined) {
 			// The library removes whatever is at the path and listens
