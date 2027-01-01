@@ -21,11 +21,12 @@ Each version's notes are also a release on GitHub: https://github.com/bartokjs/b
 
 ## 0.17.1 (2027-01-01)
 
-This release fixes a refetch in Bartok Pages that could resolve with data from before the call. Nothing in it breaks an app that runs on 0.17.0, and an app without pages needs no change.
+This release fixes a refetch in Bartok Pages that could resolve with data from before the call, and a signal that `serve()` of `@bartokjs/uwebsockets` could miss while it started. Nothing in it breaks an app that runs on 0.17.0.
 
 ### Fixed
 
 - **A `refetch()` call while a refetch was in flight resolved with that refetch**, which the server may have answered before the change that the call followed. For example, a visitor saved a second change while the refetch after the first one was in flight. The page then showed the second change as undone until its data was loaded again, although the server had saved it. Such a call now resolves with a second request, which is sent when the first one has ended. All calls in the meantime share it, so there's still only one request in flight. An automatic refetch (`interval`, `onFocus`, `onReconnect`) that's due while a request is in flight still sends no request of its own.
+- **`serve()` of `@bartokjs/uwebsockets` listened before it handled SIGINT and SIGTERM.** A signal that arrived right after the server had started listening ended the process at once, without a graceful shutdown. The signal handlers are now installed before the server listens, as in Bartok's servers for Node, Bun, and Deno.
 
 ### Docs
 
