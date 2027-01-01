@@ -123,7 +123,7 @@ export function useLocation(): UseLocationResult {
 export function useNavigate(): (
 	to: string | URL,
 	options?: NavigateOptions,
-) => Promise<boolean> {
+) => void {
 	return useReached().reach.navigation.navigate;
 }
 

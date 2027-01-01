@@ -87,7 +87,7 @@ export function LinkContainer(props: LinkContainerProps): ReactElement {
 			ref={mounted}
 			onClick={(event) => {
 				onClick?.(event);
-				void followIn(event, navigation, { replace, scroll });
+				followIn(event, navigation, { replace, scroll });
 			}}
 		/>
 	);

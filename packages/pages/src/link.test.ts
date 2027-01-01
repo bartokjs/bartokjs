@@ -101,17 +101,16 @@ describe("a click on a link", () => {
 			...stillNavigation("http://app.test/"),
 			navigate: (to, options) => {
 				went.push([to, options]);
-				return Promise.resolve(true);
 			},
 		};
 
 		const plain = click(anchor());
-		expect(await follow(plain, navigation, { replace: true })).toBe(true);
+		expect(follow(plain, navigation, { replace: true })).toBe(true);
 		expect(plain.defaultPrevented).toBe(true);
 		expect(went).toEqual([["http://app.test/todo", { replace: true }]]);
 
 		const held = click(anchor(), { metaKey: true });
-		expect(follow(held, navigation)).toBeUndefined();
+		expect(follow(held, navigation)).toBe(false);
 		expect(held.defaultPrevented).toBe(false);
 		expect(went).toHaveLength(1);
 	});
@@ -203,7 +202,6 @@ describe("the links inside an element", () => {
 			...stillNavigation("http://app.test/"),
 			navigate: (to, options) => {
 				went.push([to, options]);
-				return Promise.resolve(true);
 			},
 		};
 		return { went, navigation };
@@ -216,7 +214,7 @@ describe("the links inside an element", () => {
 		const event = { ...click(element), target: within(link()) };
 		// The spread copied the function, which sets the first object's.
 		event.preventDefault = () => void (event.defaultPrevented = true);
-		expect(await followIn(event, navigation, { scroll: false })).toBe(true);
+		expect(followIn(event, navigation, { scroll: false })).toBe(true);
 		expect(event.defaultPrevented).toBe(true);
 		expect(went).toEqual([["http://app.test/todo", { scroll: false }]]);
 	});
@@ -228,12 +226,12 @@ describe("the links inside an element", () => {
 		const on = (target: unknown, more: Partial<ClickLike> = {}) =>
 			followIn({ ...click(element, more), target }, navigation);
 
-		expect(on(within(link({ target: "_blank" })))).toBeUndefined();
-		expect(on(within(link({ download: "" })))).toBeUndefined();
-		expect(on(within(link({ rel: "external" })))).toBeUndefined();
-		expect(on(within(link()), { metaKey: true })).toBeUndefined();
+		expect(on(within(link({ target: "_blank" })))).toBe(false);
+		expect(on(within(link({ download: "" })))).toBe(false);
+		expect(on(within(link({ rel: "external" })))).toBe(false);
+		expect(on(within(link()), { metaKey: true })).toBe(false);
 		// A link of the app inside has followed it already.
-		expect(on(within(link()), { defaultPrevented: true })).toBeUndefined();
+		expect(on(within(link()), { defaultPrevented: true })).toBe(false);
 		expect(went).toEqual([]);
 	});
 
@@ -245,13 +243,13 @@ describe("the links inside an element", () => {
 			followIn({ ...click(element), target }, navigation);
 
 		// On no link at all.
-		expect(on(within(null))).toBeUndefined();
-		expect(on(null)).toBeUndefined();
-		expect(on({})).toBeUndefined();
+		expect(on(within(null))).toBe(false);
+		expect(on(null)).toBe(false);
+		expect(on({})).toBe(false);
 		// On a link that the element is inside of.
-		expect(on(within(anchor()))).toBeUndefined();
+		expect(on(within(anchor()))).toBe(false);
 		// The element is itself a link.
-		expect(on(within(element))).toBeUndefined();
+		expect(on(within(element))).toBe(false);
 		expect(link).toBeTypeOf("function");
 		expect(went).toEqual([]);
 	});

@@ -90,7 +90,7 @@ export function Link(props: LinkProps): JSX.Element {
 				},
 				onClick(event: MouseEvent) {
 					props.onClick?.(event);
-					void follow(event, navigation, {
+					follow(event, navigation, {
 						...(props.replace !== undefined && { replace: props.replace }),
 						...(props.scroll !== undefined && { scroll: props.scroll }),
 					});

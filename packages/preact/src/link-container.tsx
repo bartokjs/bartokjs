@@ -62,7 +62,7 @@ export function LinkContainer(props: LinkContainerProps): VNode<any> {
 			}}
 			onClick={(event) => {
 				onClick?.(event);
-				void followIn(event, navigation, { replace, scroll });
+				followIn(event, navigation, { replace, scroll });
 			}}
 		/>
 	);

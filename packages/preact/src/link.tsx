@@ -98,7 +98,7 @@ export function Link(props: LinkProps): VNode<any> {
 			}}
 			onClick={(event) => {
 				onClick?.(event);
-				void follow(event, navigation, { replace, scroll });
+				follow(event, navigation, { replace, scroll });
 			}}
 		/>
 	);

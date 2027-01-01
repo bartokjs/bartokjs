@@ -209,7 +209,7 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 		go: (url) => {
 			const { navigation } = live;
 			if (!navigation) return location.replace(url);
-			void navigation.navigate(url, {
+			navigation.navigate(url, {
 				replace: url === navigation.location().current,
 			});
 		},
@@ -281,7 +281,7 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 				if ("redirect" in sent) {
 					// In the place of this page when it is where the form was:
 					// the page after the form, and not one more of it.
-					await navigation.navigate(sent.redirect, {
+					await navigation["~navigate"](sent.redirect, {
 						replace: sent.redirect === navigation.location().current,
 					});
 				} else if ("failed" in sent) {
@@ -306,7 +306,7 @@ export async function start(options: StartOptions): Promise<BrowserNavigation> {
 		client,
 		host: browserRefetchHost(),
 		go: (url) =>
-			navigation.navigate(url, {
+			navigation["~navigate"](url, {
 				replace: url === navigation.location().current,
 			}),
 	});

@@ -1,5 +1,6 @@
 import { redirect, refused } from "@bartokjs/pages";
 import { useLocation, useRefetch } from "@bartokjs/react";
+import { useTransition } from "react";
 import type { Levels } from "../../routes.react.gen.ts";
 
 type Level = Levels["refetch/(refetch).page"];
@@ -22,6 +23,7 @@ export default function RefetchPage(props: Level["props"]) {
 		// The page stays whatever comes, where the test says so.
 		stay: searchParams.has("stay"),
 	});
+	const [waiting, startTransition] = useTransition();
 
 	return (
 		<main>
@@ -31,6 +33,20 @@ export default function RefetchPage(props: Level["props"]) {
 			<button id="refetch" onClick={() => void refetch()}>
 				Refetch
 			</button>
+			{/* In a transition that waits for the answer, as a component does
+			    that shows a change before the server has it. React shows
+			    nothing of another transition until this one is over. */}
+			<button
+				id="refetch-in-transition"
+				onClick={() =>
+					startTransition(async () => {
+						await refetch();
+					})
+				}
+			>
+				Refetch in a transition
+			</button>
+			<p id="transition">{waiting ? "waiting" : "settled"}</p>
 			<p id="state">
 				{refetching
 					? "asking"
