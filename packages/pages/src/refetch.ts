@@ -80,7 +80,10 @@ export interface Refetch {
 	subscribe(listener: () => void): () => void;
 	/**
 	 * Requests the data of every level of the page that is shown, and shows
-	 * the page with the data. Only one request is in flight at a time.
+	 * the page with the data. Only one request is in flight at a time. A call
+	 * while a request is in flight resolves with the next request, which is
+	 * sent when that one has ended, so the data is never from before the
+	 * call. All calls in the meantime share that next request.
 	 *
 	 * @returns The state's `error`, when the result was not data and the
 	 * page stays as it is. `undefined` when data arrived, and when another
@@ -151,6 +154,15 @@ export function createRefetch(setup: RefetchSetup): Refetch {
 	// When the data of the page that is shown came, or was last asked for.
 	let since = host.now();
 	let running: Promise<RefetchError | undefined> | undefined;
+	// Who asked while an answer was on its way: the answer may be from
+	// before what they have changed since, so they are told of the next
+	// one, which is asked for when this one has come.
+	let waiting: Promise<RefetchError | undefined> | undefined;
+	let tell:
+		| ((
+				next: RefetchError | undefined | Promise<RefetchError | undefined>,
+		  ) => void)
+		| undefined;
 	// Which page is shown, counted: an answer for an earlier one is not this
 	// one's.
 	let page = 0;
@@ -185,14 +197,20 @@ export function createRefetch(setup: RefetchSetup): Refetch {
 			() => {
 				cancel = undefined;
 				// A document that nobody sees waits until somebody does.
-				if (host.visible()) void refetch();
+				if (host.visible()) void refetch(true);
 			},
 			Math.max(0, every - (host.now() - since)),
 		);
 	}
 
-	function refetch(): Promise<RefetchError | undefined> {
-		if (running) return running;
+	// Asking by itself takes the answer that is on its way for its own
+	// (`joins`): nothing waits for it to have a change.
+	function refetch(joins: boolean): Promise<RefetchError | undefined> {
+		if (running) {
+			if (joins) return running;
+			waiting ??= new Promise((resolve) => (tell = resolve));
+			return waiting;
+		}
 
 		const asked = page;
 		running = (async () => {
@@ -230,6 +248,15 @@ export function createRefetch(setup: RefetchSetup): Refetch {
 				if (result.redirect !== undefined) error.redirect = result.redirect;
 			}
 
+			const next = tell;
+			if (next) {
+				// Asked for again at once, which says what came with the rest.
+				waiting = tell = undefined;
+				state = error ? { refetching: false, error } : IDLE;
+				next(refetch(false));
+				return error;
+			}
+
 			set(error ? { refetching: false, error } : IDLE);
 			schedule();
 			return error;
@@ -250,6 +277,10 @@ export function createRefetch(setup: RefetchSetup): Refetch {
 		running = undefined;
 		shown?.();
 		shown = undefined;
+		// Who waited for the next answer of the page before: it is not shown.
+		const left = tell;
+		waiting = tell = undefined;
+		left?.(undefined);
 		if (state !== IDLE) set(IDLE);
 		schedule();
 	});
@@ -266,7 +297,7 @@ export function createRefetch(setup: RefetchSetup): Refetch {
 			if (wants(options) && age >= (options.minAge ?? MIN_AGE)) due = true;
 		}
 
-		if (due) void refetch();
+		if (due) void refetch(true);
 	};
 
 	host.onFocus(() => nudged((options) => options.onFocus));
@@ -278,7 +309,9 @@ export function createRefetch(setup: RefetchSetup): Refetch {
 			listeners.add(listener);
 			return () => void listeners.delete(listener);
 		},
-		refetch,
+		// Without an argument, whatever it is called with: an event, as the
+		// handler of a click.
+		refetch: () => refetch(false),
 		watch(options) {
 			watchers.add(options);
 			schedule();

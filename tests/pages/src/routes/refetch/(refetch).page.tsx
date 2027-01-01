@@ -11,7 +11,10 @@ export function serverLoad({ ctx }: Level["serverLoad"]) {
 	const cookie = ctx.request.headers.get("cookie") ?? "";
 	if (cookie.includes("refetch=refuse")) return refused(401, "Session ended");
 	if (cookie.includes("refetch=redirect")) return redirect("/redirect/target");
-	return { stamp: crypto.randomUUID() };
+	// What the cookie says now, as something that was saved since the page
+	// was loaded.
+	const said = /(?:^|; )said=([^;]*)/.exec(cookie)?.[1] ?? "nothing";
+	return { stamp: crypto.randomUUID(), said };
 }
 
 export default function RefetchPage(props: Level["props"]) {
@@ -28,6 +31,7 @@ export default function RefetchPage(props: Level["props"]) {
 	return (
 		<main>
 			<p id="stamp">{props.stamp}</p>
+			<p id="said">{`Said: ${props.said}`}</p>
 			{/* What a reader typed, which asking again must not take away. */}
 			<input id="typed" />
 			<button id="refetch" onClick={() => void refetch()}>

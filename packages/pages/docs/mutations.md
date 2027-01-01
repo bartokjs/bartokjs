@@ -99,5 +99,6 @@ export default function Links(props: Level["props"]) {
 
 - **React shows the optimistic list while the transition runs.** The transition ends when `refetch()` resolves. React then renders the page with the refetched data and removes the optimistic item at the same time, so the list never shows the old data in between.
 - **Catch the mutation's error in the transition.** React rethrows an error that the transition didn't catch while it renders, and the page's boundary replaces the page. In the `catch` block, the transition ends without a refetch, and React removes the optimistic item.
+- **A second change can be saved while the first one's refetch is in flight.** Its `refetch()` resolves with a request that's sent after the one in flight, so its transition ends with data that has both changes.
 - **A redirect rejects the call too**, with its target in the error's `redirect`, and the browser navigates there. For example, a layout that requires a session redirects the mutation to the sign-in page when the session has ended. The example shows no message for a redirect.
 - **A redirected refetch** also navigates the browser to the redirect's target, for example when the session ended after the mutation. `refetch()` then resolves to nothing, the transition ends, and React shows the target page.
