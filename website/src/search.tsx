@@ -83,7 +83,7 @@ export function Search() {
 		} else if (event.key === "Enter" && chosen) {
 			event.preventDefault();
 			close();
-			void navigate(chosen.url);
+			navigate(chosen.url);
 		}
 	}
 

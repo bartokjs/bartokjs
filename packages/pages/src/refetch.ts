@@ -154,6 +154,8 @@ export function createRefetch(setup: RefetchSetup): Refetch {
 	// Which page is shown, counted: an answer for an earlier one is not this
 	// one's.
 	let page = 0;
+	// Tells a refetch that waits for a navigation that another page is shown.
+	let shown: (() => void) | undefined;
 	let cancel: (() => void) | undefined;
 
 	const set = (next: RefetchState) => {
@@ -202,8 +204,14 @@ export function createRefetch(setup: RefetchSetup): Refetch {
 			if (page !== asked) return undefined;
 
 			if (!stay && result && !result.ok && result.redirect !== undefined) {
+				// Until the navigation is over, or until the client shows
+				// another page, whichever comes first. The navigation is over
+				// when the page is on the screen, and a renderer may keep it
+				// from there while the app waits for this refetch: React
+				// does, while a transition of the app's is not over.
+				const another = new Promise<void>((resolve) => (shown = resolve));
 				try {
-					await go(result.redirect);
+					await Promise.race([go(result.redirect), another]);
 				} catch {
 					// Nowhere to go, then: the page is as it was.
 				}
@@ -240,6 +248,8 @@ export function createRefetch(setup: RefetchSetup): Refetch {
 
 		page++;
 		running = undefined;
+		shown?.();
+		shown = undefined;
 		if (state !== IDLE) set(IDLE);
 		schedule();
 	});

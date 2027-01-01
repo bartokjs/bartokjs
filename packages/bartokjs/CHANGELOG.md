@@ -6,6 +6,7 @@ When you upgrade, read every version after the one that you had. A version with 
 
 | Version | Affects                                                                                          | Breaking changes                                                                                                                                           |
 | ------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.17.0  | Apps with pages that read the result of `navigate()`, and renderer packages                      | `navigate()` returns nothing, and `follow()` and `followIn()` return a boolean                                                                             |
 | 0.16.0  | Apps with pages                                                                                  | The argument of a `serverLoad` and a `serverBeforeLoad`, `ctx.locals`, and the names of a level's types                                                    |
 | 0.13.0  | Apps with localized routes                                                                       | A route's own path is a 404 and no longer a redirect, the 404 page responds at a path without a language, and `addressMatcher()` returns no redirect       |
 | 0.12.0  | Apps with localized routes                                                                       | A catch-all route after the language parameter responds under the languages' prefixes only                                                                 |
@@ -17,6 +18,47 @@ When you upgrade, read every version after the one that you had. A version with 
 | 0.3.0   | Apps with pages                                                                                  | The parameter of a catch-all page no longer ends with a slash                                                                                              |
 
 Each version's notes are also a release on GitHub: https://github.com/bartokjs/bartokjs/releases.
+
+## 0.17.0 (2027-01-01)
+
+This release fixes a page of Bartok Pages that got stuck with React, when a component awaited `refetch()` or `navigate()` in a transition. `navigate()` returns nothing now, so read "Breaking changes" if an app with pages reads its result. An app without pages needs no change.
+
+### Breaking changes
+
+**`navigate()` returns nothing.** In 0.16, it returned a promise of whether the page was shown. That applies to the function that `useNavigate()` returns, in `@bartokjs/react` and `@bartokjs/preact`, and to `navigate()` of the navigation that `start()` returns:
+
+```tsx
+// 0.16
+const shown = await navigate("/help");
+
+// 0.17
+navigate("/help");
+```
+
+- **`void navigate(url)` and a bare `await navigate(url)` still compile.** Code that reads the result, or calls `.then()` on it, is a type error.
+- **`useLocation().pending` is the URL of the page that's loading**, and it's `undefined` again when the page is shown. Outside a component, the navigation's `location()` and `subscribe()` report the same.
+- **Code that ran after the page was shown** belongs in an effect of that page's component.
+- **Why**: With React, the promise never resolved in a transition. While an async transition of the app is pending, React shows no navigation, and the promise resolved when the page was shown. So after `startTransition(async () => { await navigate(url); })`, the address bar had the new URL, the previous page stayed on the screen, and the transition stayed pending. Without a promise, the transition ends, and React shows the page.
+
+**`follow()` and `followIn()` of `@bartokjs/pages/renderer` return a boolean**: whether the app handles the click. In 0.16, they returned the promise of `navigate()`, or `undefined` for a click that the browser handles. This only affects a renderer package, and the `Link` and `LinkContainer` components are as they were.
+
+### Fixed
+
+- **`await refetch()` in a React transition left the page stuck when the server redirected the refetch**, for example to the sign-in page after the visitor's session had ended. The address bar had the redirect's target, the previous page stayed on the screen, and the transition stayed pending, for the same reason as above. `refetch()` now resolves when the redirect's page is loaded, without waiting until React has shown it. It resolves to the same values as before: nothing when another page is shown, and the redirect as `error` when the navigation was held back.
+
+### Docs
+
+- [Optimistic updates](https://github.com/bartokjs/bartokjs/blob/0.17.0/packages/pages/docs/mutations.md#optimistic-updates): a mutation and a refetch in one transition, with React's `useOptimistic`, and how to handle a mutation or a refetch that the server redirects.
+
+### Upgrading
+
+```sh
+npm install bartokjs@^0.17.0 @bartokjs/pages@^0.17.0 @bartokjs/react@^0.17.0
+```
+
+In an app with pages, remove the code that reads the result of `navigate()`. The type checker reports each place. The generated routes are the same as in 0.16. An app without pages needs no change.
+
+**All changes**: https://github.com/bartokjs/bartokjs/compare/0.16.1...0.17.0
 
 ## 0.16.1 (2026-12-31)
 

@@ -24,8 +24,10 @@ function setup() {
 	const stays: boolean[] = [];
 	const went: string[] = [];
 	// What going somewhere does: shows another page, unless a test has it
-	// held back.
-	const going = { held: false };
+	// held back. The navigation is then over, unless a test has the page
+	// kept from the screen (`kept`), as React keeps it while a transition of
+	// the app's waits.
+	const going = { held: false, kept: false };
 
 	const client = {
 		subscribe(listener: (shown: Shown, again: boolean) => void) {
@@ -46,7 +48,7 @@ function setup() {
 			went.push(url);
 			if (!going.held)
 				for (const listener of shows) listener({} as Shown, false);
-			return Promise.resolve();
+			return going.kept ? new Promise(() => {}) : Promise.resolve();
 		},
 		host: {
 			now: () => now,
@@ -176,11 +178,22 @@ describe("asking when told", () => {
 		expect(refetch.state()).toEqual({ refetching: false, error });
 		expect(went).toHaveLength(2);
 
+		// The page that it leads to is not on the screen until whoever asked
+		// is told: the client showing it is enough.
+		going.held = false;
+		going.kept = true;
+		const kept = refetch.refetch();
+		await answer({ ok: false, status: 302, redirect: "http://localhost/in" });
+		expect(await kept).toBeUndefined();
+		expect(refetch.state()).toEqual(IDLE);
+		expect(went).toHaveLength(3);
+		going.kept = false;
+
 		// It stays while a component that says so is there, whoever asks.
 		const leave = refetch.watch({ stay: true });
 		void refetch.refetch();
 		await answer({ ok: false, status: 302, redirect: "http://localhost/in" });
-		expect(went).toHaveLength(2);
+		expect(went).toHaveLength(3);
 		leave();
 
 		// An answer that is nothing of the pages leaves the page as it was
@@ -188,7 +201,7 @@ describe("asking when told", () => {
 		const nothing = refetch.refetch();
 		await answer({ ok: false, status: 0 });
 		expect(await nothing).toEqual({ status: 0 });
-		expect(stays).toEqual([false, false, true, false]);
+		expect(stays).toEqual([false, false, false, true, false]);
 	});
 
 	test("is one request at a time, whoever asks", async () => {

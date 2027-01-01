@@ -44,11 +44,10 @@ export interface Navigation {
 	 * and with a full page load otherwise. A relative URL is resolved against
 	 * the page that is shown.
 	 *
-	 * @returns Whether the page was shown. `false` when another navigation
-	 * replaced this one, when `block()` holds the navigation back, and when
-	 * the URL gets a full page load.
+	 * Returns nothing, and does not wait for the page. `location()` has the
+	 * URL of the page that is loading as `pending`, until the page is shown.
 	 */
-	navigate(to: string | URL, options?: NavigateOptions): Promise<boolean>;
+	navigate(to: string | URL, options?: NavigateOptions): void;
 	/**
 	 * Imports the modules of a URL's page early. With `data`, also requests
 	 * the page's data, which the next navigation to the URL uses.
@@ -73,7 +72,7 @@ export function stillNavigation(url: string): Navigation {
 	return {
 		location: () => location,
 		subscribe: () => () => {},
-		navigate: () => Promise.resolve(false),
+		navigate: () => {},
 		prefetch: () => {},
 		block: () => () => {},
 	};
@@ -150,6 +149,15 @@ export interface NavigationOptions {
 }
 
 export interface BrowserNavigation extends Navigation {
+	/**
+	 * Navigates as `navigate()` does, for the package's own code.
+	 *
+	 * @returns Whether the page was shown. `false` when another navigation
+	 * replaced this one, when `block()` holds the navigation back, and when
+	 * the URL gets a full page load. The promise is settled when the page is
+	 * on the screen, so nothing that an app may await waits for it.
+	 */
+	"~navigate"(to: string | URL, options?: NavigateOptions): Promise<boolean>;
 	/**
 	 * Call when a page that the client showed is on the screen. The
 	 * navigation to the page then finishes, and the page's scroll position
@@ -479,7 +487,7 @@ export function createNavigation(
 		keepScroll(rendered.id);
 	});
 
-	function navigate(
+	function going(
 		to: string | URL,
 		navigateOptions: NavigateOptions = {},
 	): Promise<boolean> {
@@ -493,7 +501,7 @@ export function createNavigation(
 			withoutFragment(url.href) === withoutFragment(rendered.url);
 
 		// Before anything else: what is loaded in full leaves the page too.
-		if (!samePage && heldBack(() => void navigate(to, navigateOptions))) {
+		if (!samePage && heldBack(() => void going(to, navigateOptions))) {
 			return Promise.resolve(false);
 		}
 
@@ -546,7 +554,14 @@ export function createNavigation(
 			return () => void listeners.delete(listener);
 		},
 
-		navigate,
+		// No promise for an app to wait for: a renderer may keep a page from
+		// the screen for as long as the app waits, as React does while a
+		// transition of the app's is not over.
+		navigate(to, navigateOptions) {
+			void going(to, navigateOptions);
+		},
+
+		"~navigate": going,
 
 		prefetch(to, data) {
 			client.prefetch(new URL(to, rendered.url), data);

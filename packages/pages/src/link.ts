@@ -86,18 +86,19 @@ function followedOn(
  * Navigates for a click that the app handles (see `followed()`), and
  * prevents the browser's default action.
  *
- * @returns The result of `navigate()`, or `undefined` for a click that the
+ * @returns Whether the app handles the click. `false` for a click that the
  * browser handles.
  */
 export function follow(
 	event: ClickLike,
 	navigation: Navigation,
 	options?: NavigateOptions,
-): Promise<boolean> | undefined {
+): boolean {
 	const url = followed(event);
-	if (url === undefined) return undefined;
+	if (url === undefined) return false;
 	event.preventDefault();
-	return navigation.navigate(url, options);
+	navigation.navigate(url, options);
+	return true;
 }
 
 // What is read of what a click was on, and of what contains the links.
@@ -131,19 +132,20 @@ function linkIn(target: unknown, container: unknown): AnchorLike | undefined {
  * those of `followed()`. A click that one of the app's own links inside has
  * already handled is ignored.
  *
- * @returns The result of `navigate()`, or `undefined` for a click that was
+ * @returns Whether the app handles the click. `false` for a click that was
  * not on a link, or that the browser handles.
  */
 export function followIn(
 	event: ClickLike & { readonly target: unknown },
 	navigation: Navigation,
 	options?: NavigateOptions,
-): Promise<boolean> | undefined {
+): boolean {
 	const anchor = linkIn(event.target, event.currentTarget);
 	const url = anchor && followedOn(event, anchor);
-	if (url === undefined) return undefined;
+	if (url === undefined) return false;
 	event.preventDefault();
-	return navigation.navigate(url, options);
+	navigation.navigate(url, options);
+	return true;
 }
 
 /**

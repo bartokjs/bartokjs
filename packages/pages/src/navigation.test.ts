@@ -252,7 +252,7 @@ describe("going to a page of the app", () => {
 		const heard: object[] = [];
 		navigation.subscribe(() => heard.push(navigation.location()));
 
-		const done = navigation.navigate("/data/slow");
+		const done = navigation["~navigate"]("/data/slow");
 
 		expect(entries.map((entry) => entry.url)).toEqual([
 			ORIGIN + "/a",
@@ -291,7 +291,7 @@ describe("going to a page of the app", () => {
 	test("`committed()` returns whether a navigation finished with the call: for the document's page and for a page that was gone to, and not for a page that is shown again", async () => {
 		const { navigation, client, finished, hydrated } = app();
 		hydrated();
-		expect(await navigation.navigate("/data/one")).toBe(true);
+		expect(await navigation["~navigate"]("/data/one")).toBe(true);
 		expect(finished).toEqual([true, true]);
 
 		await client.refetch();
@@ -303,8 +303,8 @@ describe("going to a page of the app", () => {
 		const { navigation, entries, release, hydrated } = app("/data/one");
 		hydrated();
 
-		const first = navigation.navigate("/data/deep/slow");
-		const second = navigation.navigate("two");
+		const first = navigation["~navigate"]("/data/deep/slow");
+		const second = navigation["~navigate"]("two");
 		expect(entries.at(-1)!.url).toBe(ORIGIN + "/data/two");
 
 		expect(await second).toBe(true);
@@ -317,8 +317,8 @@ describe("going to a page of the app", () => {
 		const { navigation, shown, release, hydrated } = app();
 		hydrated();
 
-		const slow = navigation.navigate("/data/slow");
-		const quick = navigation.navigate("/b");
+		const slow = navigation["~navigate"]("/data/slow");
+		const quick = navigation["~navigate"]("/b");
 
 		expect(await slow).toBe(false);
 		expect(await quick).toBe(true);
@@ -330,17 +330,31 @@ describe("going to a page of the app", () => {
 		expect(navigation.location().current).toBe(ORIGIN + "/b");
 	});
 
+	test("`navigate()` returns nothing for an app to wait for, and the page is shown", async () => {
+		const { navigation, shown, hydrated } = app();
+		hydrated();
+		expect(navigation.navigate("/b")).toBeUndefined();
+		expect(navigation.location().pending).toBe(ORIGIN + "/b");
+
+		await settled();
+		expect(shown).toEqual([ORIGIN + "/b"]);
+		expect(navigation.location()).toEqual({
+			current: ORIGIN + "/b",
+			pending: undefined,
+		});
+	});
+
 	test("in the place of the entry, when asked to", async () => {
 		const { navigation, entries, hydrated } = app();
 		hydrated();
-		expect(await navigation.navigate("/b", { replace: true })).toBe(true);
+		expect(await navigation["~navigate"]("/b", { replace: true })).toBe(true);
 		expect(entries.map((entry) => entry.url)).toEqual([ORIGIN + "/b"]);
 	});
 
 	test("where the address is already: the page is asked for again, and there is no second entry", async () => {
 		const { navigation, entries, asked, hydrated } = app("/data/x");
 		hydrated();
-		expect(await navigation.navigate("/data/x")).toBe(true);
+		expect(await navigation["~navigate"]("/data/x")).toBe(true);
 		expect(entries).toHaveLength(1);
 		expect(asked).toEqual(["/_app/data/data/x/data.json"]);
 	});
@@ -348,7 +362,7 @@ describe("going to a page of the app", () => {
 	test("a redirect of the server: the entry is of the page that it led to", async () => {
 		const { navigation, entries, hydrated } = app();
 		hydrated();
-		expect(await navigation.navigate("/data/moved")).toBe(true);
+		expect(await navigation["~navigate"]("/data/moved")).toBe(true);
 		expect(entries.map((entry) => entry.url)).toEqual([
 			ORIGIN + "/a",
 			ORIGIN + "/b",
@@ -362,8 +376,10 @@ describe("what is not a page of the app", () => {
 		const { navigation, entries, loads, hydrated } = app();
 		hydrated();
 
-		expect(await navigation.navigate("https://elsewhere.test/x")).toBe(false);
-		expect(await navigation.navigate("/api/thing")).toBe(false);
+		expect(await navigation["~navigate"]("https://elsewhere.test/x")).toBe(
+			false,
+		);
+		expect(await navigation["~navigate"]("/api/thing")).toBe(false);
 
 		expect(loads).toEqual([
 			["https://elsewhere.test/x", false],
@@ -377,7 +393,7 @@ describe("what is not a page of the app", () => {
 		const { navigation, entries, loads, shown, hydrated } = app();
 		hydrated();
 
-		expect(await navigation.navigate("/data/broken")).toBe(false);
+		expect(await navigation["~navigate"]("/data/broken")).toBe(false);
 		expect(loads).toEqual([[ORIGIN + "/data/broken", true]]);
 		expect(entries).toHaveLength(2);
 		expect(shown).toEqual([]);
@@ -391,7 +407,7 @@ describe("back and forward", () => {
 		hydrated();
 
 		rest.position = { x: 0, y: 300 };
-		await navigation.navigate("/b");
+		await navigation["~navigate"]("/b");
 		rest.position = { x: 0, y: 50 };
 
 		rest.go(-1);
@@ -416,7 +432,7 @@ describe("back and forward", () => {
 		const { navigation, shown, release, hydrated } = rest;
 		hydrated();
 
-		const slow = navigation.navigate("/data/slow");
+		const slow = navigation["~navigate"]("/data/slow");
 		rest.go(-1);
 
 		expect(await slow).toBe(false);
@@ -437,7 +453,7 @@ describe("a fragment", () => {
 		const { navigation, entries, asked, scrolls, shown, hydrated } = rest;
 		hydrated();
 
-		expect(await navigation.navigate("#part")).toBe(true);
+		expect(await navigation["~navigate"]("#part")).toBe(true);
 		expect(entries.at(-1)!.url).toBe(ORIGIN + "/data/x#part");
 		expect(navigation.location().current).toBe(ORIGIN + "/data/x#part");
 		expect(scrolls).toEqual([[undefined, "#part"]]);
@@ -467,7 +483,7 @@ describe("a fragment", () => {
 	test("of another page is scrolled to when the page is there", async () => {
 		const { navigation, scrolls, hydrated } = app();
 		hydrated();
-		expect(await navigation.navigate("/b#part")).toBe(true);
+		expect(await navigation["~navigate"]("/b#part")).toBe(true);
 		expect(scrolls).toEqual([[undefined, "#part"]]);
 	});
 });
@@ -478,9 +494,9 @@ describe("a navigation that leaves the scroll alone", () => {
 		const { navigation, scrolls, hydrated } = rest;
 		hydrated();
 
-		expect(await navigation.navigate("/data/x?tab=2", { scroll: false })).toBe(
-			true,
-		);
+		expect(
+			await navigation["~navigate"]("/data/x?tab=2", { scroll: false }),
+		).toBe(true);
 		expect(scrolls).toEqual([]);
 		expect(rest.focused).toBe(0);
 		expect(rest.announced).toBe(0);
@@ -492,7 +508,7 @@ describe("a navigation that leaves the scroll alone", () => {
 		expect(scrolls).toEqual([]);
 
 		// And a page outside the two is a page like any other.
-		expect(await navigation.navigate("/b")).toBe(true);
+		expect(await navigation["~navigate"]("/b")).toBe(true);
 		expect(scrolls).toEqual([[undefined, ""]]);
 		rest.position = { x: 0, y: 9 };
 		rest.go(-1);
@@ -511,12 +527,12 @@ describe("asking early", () => {
 		await settled();
 		expect(asked).toEqual(["/_app/data/data/x/data.json"]);
 
-		expect(await navigation.navigate("/data/x")).toBe(true);
+		expect(await navigation["~navigate"]("/data/x")).toBe(true);
 		expect(asked).toHaveLength(1);
 
 		// Once: the next one asks.
-		await navigation.navigate("/a");
-		await navigation.navigate("/data/x");
+		await navigation["~navigate"]("/a");
+		await navigation["~navigate"]("/data/x");
 		expect(asked).toHaveLength(2);
 	});
 
@@ -527,7 +543,7 @@ describe("asking early", () => {
 		navigation.prefetch("/data/x", true);
 		await settled();
 		pass(10_001);
-		await navigation.navigate("/data/x");
+		await navigation["~navigate"]("/data/x");
 		expect(asked).toHaveLength(2);
 	});
 
@@ -556,13 +572,13 @@ describe("a page that holds navigations back", () => {
 		// The browser asks too, for what it does itself.
 		expect(confirms).toEqual([true]);
 
-		expect(await navigation.navigate("/b")).toBe(false);
+		expect(await navigation["~navigate"]("/b")).toBe(false);
 		expect(held).toHaveLength(1);
 		expect(entries).toHaveLength(1);
 		expect(navigation.location().pending).toBeUndefined();
 
 		// Staying is doing nothing. The next one is held again.
-		expect(await navigation.navigate("/b")).toBe(false);
+		expect(await navigation["~navigate"]("/b")).toBe(false);
 		expect(held).toHaveLength(2);
 
 		held[1]!();
@@ -570,7 +586,7 @@ describe("a page that holds navigations back", () => {
 		expect(navigation.location().current).toBe(ORIGIN + "/b");
 		// Letting go was the end of it.
 		expect(confirms).toEqual([true, false]);
-		expect(await navigation.navigate("/a")).toBe(true);
+		expect(await navigation["~navigate"]("/a")).toBe(true);
 		expect(held).toHaveLength(2);
 	});
 
@@ -583,7 +599,7 @@ describe("a page that holds navigations back", () => {
 		end();
 		end();
 		expect(confirms).toEqual([true, false]);
-		expect(await navigation.navigate("/b")).toBe(true);
+		expect(await navigation["~navigate"]("/b")).toBe(true);
 		expect(held).toBe(0);
 	});
 
@@ -600,7 +616,9 @@ describe("a page that holds navigations back", () => {
 		navigation.block(ask("first"));
 		navigation.block(ask("second"));
 
-		expect(await navigation.navigate("https://elsewhere.test/")).toBe(false);
+		expect(await navigation["~navigate"]("https://elsewhere.test/")).toBe(
+			false,
+		);
 		expect(loads).toEqual([]);
 		leave();
 		expect(asked).toEqual(["first", "second"]);
@@ -614,8 +632,8 @@ describe("a page that holds navigations back", () => {
 		const rest = app();
 		const { navigation, shown, hydrated } = rest;
 		hydrated();
-		await navigation.navigate("/b");
-		await navigation.navigate("/data/x");
+		await navigation["~navigate"]("/b");
+		await navigation["~navigate"]("/data/x");
 		expect(rest.at()).toBe(2);
 
 		let leave: (() => void) | undefined;
@@ -647,7 +665,7 @@ describe("a page that holds navigations back", () => {
 		let held = 0;
 		navigation.block(() => held++);
 
-		expect(await navigation.navigate("#part")).toBe(true);
+		expect(await navigation["~navigate"]("#part")).toBe(true);
 		rest.go(-1);
 		expect(navigation.location().current).toBe(ORIGIN + "/data/x");
 		rest.fragment("/data/x#other");
@@ -700,7 +718,7 @@ describe("on the server", () => {
 			current: ORIGIN + "/a?x=1",
 			pending: undefined,
 		});
-		expect(await still.navigate("/b")).toBe(false);
+		expect(still.navigate("/b")).toBeUndefined();
 		still.prefetch("/b", true);
 		still.block(() => {})();
 		still.subscribe(() => {})();
@@ -711,11 +729,11 @@ describe("a slash at the end of a page's path", () => {
 	test("is not in the address, at any time, nor in what is on its way", async () => {
 		const { navigation, entries, hydrated } = app("/a", undefined, "redirect");
 		hydrated();
-		const going = navigation.navigate("/data/slow/?x=1#part");
+		const going = navigation["~navigate"]("/data/slow/?x=1#part");
 		const to = ORIGIN + "/data/slow?x=1#part";
 		expect(entries.map(({ url }) => url)).toEqual([ORIGIN + "/a", to]);
 		expect(navigation.location().pending).toBe(to);
-		void navigation.navigate("/b/");
+		void navigation["~navigate"]("/b/");
 		expect(await going).toBe(false);
 		await settled();
 		expect(navigation.location().current).toBe(ORIGIN + "/b");
@@ -724,21 +742,21 @@ describe("a slash at the end of a page's path", () => {
 	test("makes no second entry for the page that is shown", async () => {
 		const { navigation, entries, hydrated } = app("/a", undefined, "redirect");
 		hydrated();
-		expect(await navigation.navigate("/a/")).toBe(true);
+		expect(await navigation["~navigate"]("/a/")).toBe(true);
 		expect(entries.map(({ url }) => url)).toEqual([ORIGIN + "/a"]);
 	});
 
 	test("is not there after a redirect to it", async () => {
 		const { navigation, entries, hydrated } = app("/a", undefined, "redirect");
 		hydrated();
-		await navigation.navigate("/data/moved-slash");
+		await navigation["~navigate"]("/data/moved-slash");
 		expect(entries.at(-1)!.url).toBe(ORIGIN + "/b");
 	});
 
 	test("stays without the option", async () => {
 		const { navigation, entries, hydrated } = app();
 		hydrated();
-		await navigation.navigate("/b/");
+		await navigation["~navigate"]("/b/");
 		expect(entries.at(-1)!.url).toBe(ORIGIN + "/b/");
 	});
 });

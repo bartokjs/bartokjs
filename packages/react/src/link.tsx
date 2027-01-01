@@ -116,7 +116,7 @@ export function Link(props: LinkProps): ReactElement {
 			ref={mounted}
 			onClick={(event) => {
 				onClick?.(event);
-				void follow(event, navigation, { replace, scroll });
+				follow(event, navigation, { replace, scroll });
 			}}
 		/>
 	);

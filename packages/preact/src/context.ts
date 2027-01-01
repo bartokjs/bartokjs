@@ -301,11 +301,14 @@ export function useServices<
  * Returns a function that navigates to a URL, as a clicked `Link` does. A page
  * of the app is shown without a full page load, and any other URL is loaded as
  * a new document.
+ *
+ * The function returns nothing, and does not wait for the page.
+ * `useLocation().pending` is the URL of the page that is loading.
  */
 export function useNavigate(): (
 	to: string | URL,
 	options?: NavigateOptions,
-) => Promise<boolean> {
+) => void {
 	return useNavigation().navigate;
 }
 

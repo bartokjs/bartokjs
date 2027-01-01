@@ -1353,6 +1353,16 @@ function suite(renderer: string, mode: Mode) {
 				).toBe(host + "/nav/relative");
 			});
 
+			test("goes to a page from a transition of the app's own", async () => {
+				await open("/nav");
+				await mark();
+				await page.locator("#to-b-in-transition").click();
+				await sees("Client-side navigation test page B");
+				expect(page.url()).toBe(host + "/nav/b");
+				expect(await marked()).toBe(true);
+				expect(errors).toEqual([]);
+			});
+
 			test("follows the links of HTML that came as it is", async () => {
 				await open("/nav/content");
 				await mark();
@@ -2148,6 +2158,30 @@ function suite(renderer: string, mode: Mode) {
 					await sees("Redirected");
 					expect(page.url()).toBe(host + "/redirect/target");
 					expect(await marked()).toBe(true);
+				} finally {
+					await session();
+				}
+			});
+
+			test("is shown, and a redirect followed, when a transition waits for it", async () => {
+				await open("/refetch");
+				await mark();
+				const first = await stamp();
+
+				await page.locator("#refetch-in-transition").click();
+				await another(first);
+				await sees("settled");
+
+				try {
+					// The page that the redirect leads to is shown in a
+					// transition of the renderer's own, which React keeps back
+					// until the one that waits here is over.
+					await session("redirect");
+					await page.locator("#refetch-in-transition").click();
+					await sees("Redirected");
+					expect(page.url()).toBe(host + "/redirect/target");
+					expect(await marked()).toBe(true);
+					expect(errors).toEqual([]);
 				} finally {
 					await session();
 				}
@@ -3752,6 +3786,10 @@ function suite(renderer: string, mode: Mode) {
 					await sees(
 						"The before-load ran on the server and asked from the server, and the load on the server: made!",
 					);
+					// The server wrote that text. The button below does nothing
+					// until the page is taken over: Preact drops a click that
+					// comes before, where React keeps it for later.
+					await page.locator("body.hydrated").waitFor();
 					await mark();
 				});
 				expect(taken).toEqual([]);
